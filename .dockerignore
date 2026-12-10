@@ -1,0 +1,9 @@
+node_modules
+dist
+data
+.git
+artifacts
+test
+*.md
+!README.md
+!SKILL.md

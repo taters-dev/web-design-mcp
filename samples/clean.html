@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hearth Table</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,560;1,9..144,520&family=Source+Sans+3:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    color-scheme: light;
+    --paper: #f4f0e6;
+    --ink: #1e1a16;
+    --muted: #5e584e;
+    --rule: #ddd4c4;
+    --accent: #6e2f1c;
+    --display: "Fraunces", "Iowan Old Style", Palatino, Georgia, serif;
+    --text: "Source Sans 3", "Avenir Next", "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--text);
+    font-size: 19px;
+    line-height: 1.5;
+    padding: 28px 48px 112px;
+    overflow-wrap: break-word;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px 24px;
+    border-bottom: 1px solid var(--rule);
+    margin-bottom: 64px;
+  }
+  header a, .action a, footer a, summary {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    min-width: 44px;
+    font-family: inherit;
+  }
+  .brand {
+    font-family: var(--display);
+    font-size: 22px;
+    font-weight: 560;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+    text-decoration: none;
+  }
+  nav { display: flex; flex-wrap: wrap; gap: 0 8px; }
+  nav a {
+    color: var(--ink);
+    text-decoration: none;
+    font-size: 16px;
+    padding: 0 8px;
+  }
+  nav a:hover { color: var(--accent); }
+  .eyebrow {
+    margin: 0;
+    font-size: 14px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  h1 {
+    font-family: var(--display);
+    font-weight: 560;
+    font-size: clamp(3.1rem, 6vw, 5.25rem);
+    line-height: 0.94;
+    letter-spacing: -0.035em;
+    margin: 16px 0 0;
+    max-width: 12ch;
+  }
+  .lede {
+    max-width: 62ch;
+    margin: 32px 0 0;
+  }
+  .action { margin-top: 8px; }
+  .action a {
+    color: var(--accent);
+    font-weight: 500;
+    text-underline-offset: 0.2em;
+  }
+  .split {
+    display: grid;
+    grid-template-columns: 10rem minmax(0, 66ch);
+    column-gap: 32px;
+    row-gap: 8px;
+    margin-top: 96px;
+    align-items: start;
+  }
+  h2 {
+    margin: 8px 0 0;
+    font-family: var(--text);
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .split p { max-width: 66ch; margin: 0 0 16px; }
+  blockquote {
+    font-family: var(--display);
+    font-weight: 520;
+    font-style: italic;
+    font-size: clamp(1.7rem, 3vw, 2.25rem);
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    margin: 32px 0 8px;
+    max-width: 16ch;
+  }
+  .menu {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    max-width: 66ch;
+  }
+  .menu li {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    gap: 16px;
+    border-top: 1px solid var(--rule);
+    padding: 16px 0;
+  }
+  .menu li span:last-child { color: var(--muted); }
+  dl { margin: 0; max-width: 66ch; }
+  dl div {
+    display: grid;
+    grid-template-columns: 7rem minmax(0, 1fr);
+    gap: 16px;
+    border-top: 1px solid var(--rule);
+    padding: 16px 0;
+  }
+  dt { color: var(--muted); margin: 0; }
+  dd { margin: 0; }
+  details { margin-top: 16px; max-width: 66ch; }
+  summary {
+    cursor: pointer;
+    font-weight: 500;
+    list-style: none;
+  }
+  summary::-webkit-details-marker { display: none; }
+  details p { margin: 8px 0 0; }
+  footer {
+    margin-top: 96px;
+    padding-top: 16px;
+    border-top: 1px solid var(--rule);
+    max-width: 66ch;
+  }
+  footer p { margin: 0; color: var(--muted); }
+  footer a { color: var(--accent); }
+  @media (max-width: 720px) {
+    body { padding: 16px 20px 80px; }
+    header { margin-bottom: 40px; }
+    .split { grid-template-columns: minmax(0, 1fr); margin-top: 64px; }
+    .menu li, dl div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+    footer { margin-top: 64px; }
+  }
+</style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="#top">Hearth Table</a>
+    <nav>
+      <a href="#evening">Evening</a>
+      <a href="#menu">Menu</a>
+      <a href="#visit">Visit</a>
+      <a href="#write">Request a seat</a>
+    </nav>
+  </header>
+
+  <section class="hero" id="top">
+    <p class="eyebrow">Belmont, Portland · Thursday to Saturday</p>
+    <h1>Twelve seats.<br>One table.<br>No rush.</h1>
+    <p class="lede">A set supper in the old Belmont bakery. The oven runs in the morning, the doors open at half past six, and everyone at the table eats the same meal.</p>
+    <div class="action"><a href="#write">Request a seat</a></div>
+  </section>
+
+  <section class="split" id="evening">
+    <h2>The evening</h2>
+    <div>
+      <p>There is no second seating and no corner booth. Twelve people share one table, bread that was mixed before noon, and a menu that does not change once the doors open.</p>
+      <p>Wine is poured by the glass from whatever bottle we opened. If you want a quiet table for two and a long cocktail list, this is the wrong room. If you want to stay for the conversation, write to us.</p>
+      <blockquote>Come hungry. Leave when the conversation does.</blockquote>
+    </div>
+  </section>
+
+  <section class="split" id="menu">
+    <h2>Thursday</h2>
+    <ul class="menu">
+      <li><span>Bread and cultured butter</span><span>Milled next door, baked here this morning</span></li>
+      <li><span>Chicories, anchovy, walnut</span><span>Bitter greens, salt, and oil</span></li>
+      <li><span>White beans and pork</span><span>A little heat, herbs from the alley</span></li>
+      <li><span>Roast squash</span><span>Brown butter, seeds, and vinegar</span></li>
+      <li><span>Chocolate, olive oil, salt</span><span>One slice, with cream</span></li>
+    </ul>
+  </section>
+
+  <section class="split" id="visit">
+    <h2>Visit</h2>
+    <div>
+      <dl>
+        <div><dt>When</dt><dd>Thursday, Friday, and Saturday. One seating at 6:30pm.</dd></div>
+        <div><dt>Seats</dt><dd>Twelve. When they are taken, the book is closed.</dd></div>
+        <div><dt>Price</dt><dd>$78 a person. Wine is extra, usually $9 a glass.</dd></div>
+        <div><dt>Address</dt><dd>4216 SE Belmont Street, Portland, Oregon</dd></div>
+      </dl>
+      <details>
+        <summary>The shape of an evening</summary>
+        <p>You arrive to a set table. We pour something while the bread goes around. Courses come out together, not as a performance. Plan on two hours. Tell us about a serious allergy when you write. We cannot split one check into twelve pieces.</p>
+      </details>
+    </div>
+  </section>
+
+  <footer id="write">
+    <p>Hearth Table</p>
+    <p>4216 SE Belmont Street, Portland, Oregon</p>
+    <a href="mailto:seat@hearthtable.test">seat@hearthtable.test</a>
+  </footer>
+</body>
+</html>

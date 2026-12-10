@@ -1,0 +1,52 @@
+{
+  "sloppy": {
+    "score": 0,
+    "verdict": "reject",
+    "findingIds": [
+      "gradient-slop",
+      "glow-slop",
+      "glass-slop",
+      "emoji-cards",
+      "default-font",
+      "broken-image",
+      "contrast",
+      "line-length",
+      "h1-ratio",
+      "font-families",
+      "overflow-mobile",
+      "overflow-desktop",
+      "touch-targets",
+      "buzzwords",
+      "fake-testimonial",
+      "filler-headline",
+      "em-dash"
+    ]
+  },
+  "clean": {
+    "score": 100,
+    "verdict": "ship",
+    "summary": "Score 100/100, ship. Line length, type ratio, fonts, contrast, and touch targets are in range, and the slop checks are clean.",
+    "findings": [],
+    "measures": {
+      "bodyLineLengthCh": 66,
+      "lineLengthTarget": "55–75ch",
+      "h1ToBodyRatio": 4.4,
+      "h1FontSize": 84,
+      "bodyFontSize": 19,
+      "fontFamilies": [
+        "Fraunces",
+        "Source Sans 3"
+      ],
+      "fontFamilyLimit": 2,
+      "contrastFailures": 0,
+      "minTouchTargetPx": {
+        "width": 44,
+        "height": 44,
+        "label": "Visit"
+      },
+      "touchTargetMinimumPx": 44,
+      "overflowDesktop": false,
+      "overflowMobile": false
+    }
+  }
+}

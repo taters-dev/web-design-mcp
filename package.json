@@ -1,0 +1,36 @@
+{
+  "name": "web-design-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Model-agnostic MCP server for designing and shipping simple websites without AI slop.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.test.json --noEmit",
+    "start": "node dist/index.js",
+    "start:stdio": "node dist/index.js stdio",
+    "dev": "tsx src/index.ts",
+    "dev:stdio": "tsx src/index.ts stdio",
+    "test:e2e": "tsx test/e2e.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://origin.cursor.com/git/tate-mccoy/tmp-0bf3dea4792ad76d.git"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "express": "^5.3.0",
+    "playwright": "^1.65.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
