@@ -17,6 +17,7 @@ async function main(): Promise<void> {
     storage,
     publicBaseUrl: config.publicBaseUrl,
     version: config.version,
+    dataDir: config.dataDir,
   };
 
   if (wantsStdio(process.argv.slice(2))) {

@@ -12,17 +12,24 @@ It gives a model a composable design system (the five themes are shortcuts, not 
 | `get_theme` | Tokens, CSS, anti-patterns, and the `create_design_system` axes for one shortcut. |
 | `get_design_principles` | Practical rules by topic: `typography`, `hierarchy`, `layout`, `color`, `mobile`, or `all`. |
 | `extract_inspiration` | Computed-style vibe brief from a public URL, or from a `previewId`. Not a clone. Blocks private, loopback, and metadata hosts. |
-| `create_design_system` | Fresh `:root` tokens from a brief plus layout, typography, and color temperature. Optional shortcut and reference tokens. WCAG AA checked. |
+| `collect_brief` | Required and recommended real-world facts for an industry or a free-text brief. Ask for these. Do not invent them. |
+| `get_domain_conventions` | Hand-curated visual, section, proof, photo, type, and palette cues for ten verticals, with aliases and a general fallback. |
+| `plan_sections` | A section order with variety rules: no three identical structures in a row, one full-width band, one proof section. |
+| `record_taste_feedback` | Save a reusable like/dislike rule. Vague notes and one-off copy edits are rejected. Repeats reinforce. Contradictions return a conflict id. |
+| `get_taste_profile` | Approved taste rules, sorted by weight. Filter by industry, scope, or element. `removeRuleId` deletes one. |
+| `create_design_system` | Fresh `:root` tokens from a brief plus layout, typography, and color temperature. OKLCH palette candidates, a font pairing, a section plan, missing facts, and saved taste rules. Optional shortcut, reference tokens, and up to three `reference_urls`. WCAG AA checked. |
 | `publish_preview` | Saves HTML and returns a live URL plus an audit summary. |
-| `audit_page` | Scores a page 0–100. Checks slop tells and measured principles. |
-| `screenshot_page` | Desktop 1440×900 and mobile 390×844, above the fold and full page. URLs plus inline PNGs. |
-| `record_walkthrough` | Scrolls the page, hovers nav, opens a disclosure when one exists. Returns an mp4 URL and 5 keyframe PNGs. |
+| `audit_page` | Scores a page 0–100. Checks slop tells and measured principles. Includes saved taste rules so the model can check the page against them. |
+| `screenshot_page` | Desktop 1440×900 and mobile 390×844, above the fold and full page. URLs, inline PNGs, and a critique rubric for the vision model. |
+| `record_walkthrough` | Scrolls the page, hovers nav, opens a disclosure when one exists. Returns an mp4 URL and 5 keyframe PNGs. Desktop video is capped at 1280×720. |
 
-Resources: `webdesign://guidelines`, `webdesign://principles`. Prompt: `design-a-page`.
+Resources: `webdesign://guidelines`, `webdesign://principles`, `webdesign://taste`. Prompt: `design-a-page`.
+
+Taste is a file, `DATA_DIR/taste-profile.json`, not a model call. `record_taste_feedback` keeps rules that name a design move (type, color, alignment, spacing, imagery). It drops "looks bad" and one-off edits such as a phone-number change. The same rule on the same scope and element increases `weight`. An opposite rule returns `status: "conflict"` until you pass `replaceRuleId`. `create_design_system` applies global rules plus the brief’s industry, and `audit_page` echoes them as `tasteChecks`.
 
 `SKILL.md` is the same guidance in a portable skill file, for a client that does not load MCP resources.
 
-The audit flags purple/indigo-to-cyan/pink gradients, neon glow, glassmorphism, emoji feature cards, default Times, broken images, overflow at 390 and 1440, WCAG contrast on computed colors, body lines wider than 80ch (target 55–75), a weak H1-to-body ratio, more than two font families, controls under 44px, filler phrases (`delve`, `elevate`, `unleash`, `seamlessly`, `game-changer`, and the rest of the list in `SKILL.md`), fake “Sarah J., CEO at TechCorp” quotes, em-dash stacks, and empty headlines.
+The audit flags purple/indigo-to-cyan/pink gradients, neon glow, glassmorphism, emoji feature cards, default Times, broken images, overflow at 390 and 1440, WCAG contrast on computed colors, body lines wider than 80ch (target 55–75), a weak H1-to-body ratio, more than two font families, controls under 44px, filler phrases (`delve`, `elevate`, `unleash`, `seamlessly`, `game-changer`, and the rest of the list in `SKILL.md`), fake “Sarah J., CEO at TechCorp” quotes, em-dash stacks, empty headlines, placeholder copy (555 numbers, example.com, lorem ipsum, bracket tokens), unbacked “licensed & insured” or “Est.” claims, AI cadence (reversals, “so you can”, flat sentence length, abstract sections, competitor-swap headlines), and three sections that share one DOM structure.
 
 `ship` means 85 or higher and no high-severity finding. Under 60 is `reject`.
 
@@ -65,7 +72,7 @@ Useful environment variables:
 
 Auth is a single `AuthProvider` interface. Bearer tokens are the v1 check for solo private use. An OAuth 2.1 resource server can implement the same method later without changing the routes. ChatGPT’s connector and Grok’s custom connector speak OAuth, not a static bearer, so leave `BEARER_TOKEN` unset for those until that layer exists. Cursor and the xAI API can send the bearer header today.
 
-`npm run dev` runs the TypeScript directly. `npm run test:e2e` builds nothing by itself; run `npm run build` first. The end-to-end test publishes `samples/sloppy.html` and `samples/clean.html`, checks the audit both ways, and writes screenshots plus a walkthrough under `artifacts/`.
+`npm run dev` runs the TypeScript directly. `npm run test:unit` checks palettes, fonts, briefs, conventions, section plans, and copy audits without a browser. `npm run test:e2e` builds nothing by itself; run `npm run build` first. `npm test` runs both. The end-to-end test publishes `samples/sloppy.html` and `samples/clean.html`, checks the audit both ways, and writes screenshots plus a walkthrough under `artifacts/`.
 
 ## Connect a client
 
@@ -163,7 +170,7 @@ Or invoke the `design-a-page` prompt with that brief.
 
 ## Docker
 
-The `Dockerfile` is meant for a small Fly.io or Railway service. It installs ffmpeg and Playwright’s Chromium. Chromium wants about 1 GB of RAM once a page opens. This repo does not deploy anything.
+The `Dockerfile` is meant for a small Fly.io or Railway service, including Railway’s Free plan (512MB–1GB RAM). It installs ffmpeg and Playwright’s Chromium. It does not declare a Docker `VOLUME` (Railway rejects that directive). Set `DATA_DIR=/data` and mount storage yourself if you want the files to outlive the container. Walkthroughs are transcoded with libx264 `ultrafast`, one thread, and desktop output capped at 1280×720 so the encode is less likely to be killed for memory. Chromium still wants most of that RAM once a page opens. This repo does not deploy anything.
 
 ```bash
 docker build -t web-design-mcp .

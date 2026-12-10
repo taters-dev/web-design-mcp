@@ -12,15 +12,36 @@ If the Web Design MCP server is connected, use it. The tools are the same no mat
 ## Workflow
 
 1. Call `get_design_principles` with topic `all`.
-2. Call `create_design_system` with a brief and explicit axes: `layout`, `typography`, and `color_temperature`. The five theme ids are shortcuts. Pass one as `shortcut` only to seed axes you omit, then change at least one axis so the next site is not the same preset again.
-3. If a reference site exists, call `extract_inspiration` first (public `url`, or `previewId` for a page this server saved) and pass `reference_tokens`. Use the vibe. Do not copy sentences, images, or the layout. Private, loopback, and metadata URLs are rejected.
-4. Write a full HTML document: doctype, charset, viewport, title, and the returned `:root` tokens. No framework is required.
-5. Call `publish_preview` with the HTML. Read the score, the verdict, and every finding.
-6. Fix every high finding. Publish again until the verdict is `ship` (85 or higher, and no high findings).
-7. Call `screenshot_page` and look at the desktop (1440×900) and mobile (390×844) images before you decide the page is done.
-8. Call `record_walkthrough` when the page scrolls or has something to open. Models that cannot watch the mp4 still get 4–6 keyframe PNGs.
+2. Call `collect_brief` with the industry or the free-text brief. Ask for every required fact that is not already known. Do not invent a license number, a year, a project, a phone number, or a quote. Call `get_domain_conventions` for the same industry and use that vocabulary.
+3. Call `create_design_system` with a brief and explicit axes: `layout`, `typography`, and `color_temperature`. The five theme ids are shortcuts. Pass one as `shortcut` only to seed axes you omit, then change at least one axis so the next site is not the same preset again. If the user did not supply a reference, pass 1–2 real public sites in this industry as `reference_urls`. The tool runs `extract_inspiration` on each and skips any URL that fails. Use the vibe. Do not copy sentences, images, or the layout.
+4. You can also call `extract_inspiration` yourself (public `url`, or `previewId` for a page this server saved) and pass `reference_tokens`. Private, loopback, and metadata URLs are rejected.
+5. Follow the returned `sectionPlan`. No more than two sections in a row may share a structure. Include the full-width band and the proof section. Write a full HTML document: doctype, charset, viewport, title, and the returned `:root` tokens. No framework is required. Use only facts you were given.
+6. Call `publish_preview` with the HTML. Read the score, the verdict, and every finding.
+7. Fix every high finding. Publish again until the verdict is `ship` (85 or higher, and no high findings).
+8. Call `screenshot_page` and look at the desktop (1440×900) and mobile (390×844) images before you decide the page is done. Answer the `critiqueRubric`: would an agency designer spot this as a template? Name the 3 most generic elements and give specific CSS or layout fixes.
+9. Call `record_walkthrough` when the page scrolls or has something to open. Models that cannot watch the mp4 still get 4–6 keyframe PNGs. Desktop video is scaled to at most 1280×720 so a small host can encode it.
+10. When the user reacts to a page, call `record_taste_feedback` with a reusable design rule. Then keep going. `create_design_system` and `audit_page` already read the saved taste.
 
-Resources `webdesign://guidelines` and `webdesign://principles`, and the prompt `design-a-page`, carry the same rules.
+Resources `webdesign://guidelines`, `webdesign://principles`, and `webdesign://taste`, and the prompt `design-a-page`, carry the same rules.
+
+## Taste
+
+Taste lives in `DATA_DIR/taste-profile.json`. No model API is called.
+
+Call `get_taste_profile` before designing. Global rules always apply. An industry filter also returns that industry’s rules. `webdesign://taste` is the same list.
+
+Call `record_taste_feedback` when the user likes or dislikes something you can reuse:
+
+- `sentiment`: `like` or `dislike`
+- `element`: `hero`, `typography`, `color`, `spacing`, `navigation`, `imagery`, `pacing`, `copy`, `layout`, or `general`
+- `proposedRule`: a concrete move. "Keep the hero left-aligned and use a rust accent." is a rule. "Looks bad" is not. "Change the phone number to 503-228-4400" is a one-off edit, not taste.
+- `reason`: why it should stick
+- `scope`: `global`, or an industry such as `construction` or `saas`
+- `sourceSite`: optional URL or name
+
+The server rejects vague notes and one-off copy edits. The same rule again raises its weight. A direct contradiction returns `status: "conflict"` and `conflictingRuleId`. Pass that id as `replaceRuleId` only after the user agrees to replace it. Pass `removeRuleId` to `get_taste_profile` when a rule should go.
+
+`create_design_system` includes matching rules in `tasteRules` and `guardrails`, and shifts color, type, or layout when the user did not already set that axis or a shortcut. `audit_page` and `publish_preview` return `activeTasteRules` and `tasteChecks`. Read them and fix the page. They do not change the numeric score by themselves.
 
 ## Design principles
 
@@ -83,10 +104,21 @@ Copy, cut on sight:
 - Invented quotes of the form "Sarah J., CEO at TechCorp"
 - A stack of em dashes where periods would do
 - Headlines like "Welcome to the future of innovation"
+- 555 phone numbers, example.com, lorem ipsum, and [Company Name]
+- “Licensed & insured” with no license number, and “Est.” with no year
+- “This isn’t just X, it’s Y”, “We build … so you can …”, and paragraphs whose sentences are all one length
+- A section with no name, place, number, or concrete noun
+- Three sections that share one DOM skeleton
 
 Say a material, a place, a price, a time, or a limit instead.
 
 ## Composable system
+
+`collect_brief` lists the facts to gather for that industry. For construction and trades that means a license number, years operating, a service area, three named projects with place and scope, owner or crew names, real contact details, and photos of real work. `missingFacts` on `create_design_system` is the same list filtered to what the brief does not already contain.
+
+`get_domain_conventions` returns a hand-curated pack for construction, b2b-consulting, saas, hospitality, healthcare, ecommerce, real-estate, legal-finance, fitness, and creative-studio. Aliases map (“roofing contractor” is construction). Anything else gets a general pack.
+
+`plan_sections` (also included on `create_design_system`) is the section order. Variety is required: no third section in a row with the same pattern, at least one full-width visual or feature band, and at least one data or proof section.
 
 `create_design_system` is the way to get a new look. Axes:
 
@@ -94,7 +126,7 @@ Say a material, a place, a price, a time, or a limit instead.
 - Typography: `editorial-serif`, `swiss-grotesk`, `technical-mono`, `humanist-warm`, `display-bold`
 - Color temperature: `warm`, `cool`, `neutral`, `dark-studio`, `high-contrast`
 
-The tool returns `:root` custom properties, a two-family Google Fonts pairing (or one, when the mood is a single grotesque), a section cadence, and guardrails. Every text color clears WCAG AA (4.5:1 for body, 3:1 for large text). Purple, cyan, and pink costume colors are rejected.
+The tool returns `:root` custom properties, a two-family Google Fonts pairing (about twenty curated pairs, chosen from the brief so a roofer is not set in the same faces as a law journal), three OKLCH palette candidates, a section plan, the facts still missing from the brief, and guardrails. The selected tokens are the ones in `tokens` and `css`. Every text color clears WCAG AA (4.5:1 for body, 3:1 for large text). Purple, cyan, and pink costume colors are rejected. Recent palettes and font pairs are remembered so the next brief does not repeat them, unless you passed `shortcut` for that preset.
 
 `extract_inspiration` returns surface, ink, accent, the display and body families it actually computed, the H1-to-body ratio, radius (`sharp`, `subtle`, `rounded`), density (`airy`, `balanced`, `compact`), and a one-line structure cue. That object is `reference_tokens`. It is not a license to recreate the page.
 

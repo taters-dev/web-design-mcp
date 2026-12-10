@@ -20,6 +20,7 @@ export interface DomMetrics {
   glassSlop: boolean;
   emojiGrid: boolean;
   brokenImages: { src: string; alt: string }[];
+  sectionFingerprints: string[];
 }
 
 export interface ContrastFailure {
@@ -358,6 +359,41 @@ export function collectMetrics(): DomMetrics {
     }
   }
 
+  const sectionNodes = [
+    ...document.querySelectorAll('body > section, body > main > section, main > section'),
+  ].filter((element, index, all) => all.indexOf(element) === index);
+
+  const fingerprintOf = (section: Element): string => {
+    const style = getComputedStyle(section);
+    const display = style.display;
+    let shape = 'stack';
+    if (display === 'grid' || display === 'inline-grid') {
+      const tracks = style.gridTemplateColumns
+        .split(/\s+/)
+        .filter((part) => part && part !== 'none' && part !== '/' && !part.startsWith('['));
+      shape = `grid${Math.max(1, tracks.length)}`;
+    } else if (display === 'flex' || display === 'inline-flex') {
+      shape = 'flex';
+    }
+    const hint = (element: Element): string => {
+      const tag = element.tagName.toLowerCase();
+      if (tag === 'ul' || tag === 'ol') return 'list';
+      if (tag === 'dl') return 'data';
+      if (tag === 'h1' || tag === 'h2' || tag === 'h3') return tag;
+      if (element.querySelector('img, video, picture')) return 'media';
+      if (element.querySelector('dl')) return 'data';
+      if (element.querySelector('ul, ol')) return 'list';
+      if (tag === 'p' || element.querySelector('p')) return 'prose';
+      return tag;
+    };
+    const parts = [...section.children].slice(0, 6).map((child) => hint(child));
+    return `${shape}:${parts.join('+') || 'empty'}`;
+  };
+
+  const sectionFingerprints = sectionNodes
+    .filter((section) => (section.textContent ?? '').replace(/\s+/g, ' ').trim().length > 0)
+    .map((section) => fingerprintOf(section));
+
   const brokenImages = [...document.images]
     .filter((image) => !image.complete || image.naturalWidth === 0)
     .slice(0, 6)
@@ -387,5 +423,6 @@ export function collectMetrics(): DomMetrics {
     glassSlop,
     emojiGrid,
     brokenImages,
+    sectionFingerprints,
   };
 }

@@ -90,6 +90,122 @@ export function mixToward(hex: string, target: string, amount: number): string {
   });
 }
 
+export interface Oklab {
+  L: number;
+  a: number;
+  b: number;
+}
+
+export interface Oklch {
+  l: number;
+  c: number;
+  h: number;
+}
+
+function srgbToLinear(channel: number): number {
+  const value = channel / 255;
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+}
+
+function linearToSrgb(channel: number): number {
+  const value = Math.min(1, Math.max(0, channel));
+  return value <= 0.0031308 ? 12.92 * value : 1.055 * value ** (1 / 2.4) - 0.055;
+}
+
+function linearSrgbToOklab(r: number, g: number, b: number): Oklab {
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return {
+    L: 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    a: 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    b: 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+  };
+}
+
+/** In-gamut sRGB, or null when the OKLab color falls outside the sRGB cube. */
+function oklabToSrgb(L: number, c: number, h: number): Rgb | null {
+  const hue = (((h % 360) + 360) % 360) * (Math.PI / 180);
+  const a = c * Math.cos(hue);
+  const b = c * Math.sin(hue);
+  const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+  const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+  const s_ = L - 0.0894841775 * a - 1.291485548 * b;
+  const l = l_ ** 3;
+  const m = m_ ** 3;
+  const s = s_ ** 3;
+  const r = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+  const g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+  const bl = -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s;
+  const eps = 1e-4;
+  if ([r, g, bl].some((channel) => channel < -eps || channel > 1 + eps)) return null;
+  return {
+    r: linearToSrgb(r) * 255,
+    g: linearToSrgb(g) * 255,
+    b: linearToSrgb(bl) * 255,
+  };
+}
+
+export function hexToOklab(input: string): Oklab | null {
+  const rgb = parseHex(input);
+  if (!rgb) return null;
+  return linearSrgbToOklab(srgbToLinear(rgb.r), srgbToLinear(rgb.g), srgbToLinear(rgb.b));
+}
+
+export function hexToOklch(input: string): Oklch | null {
+  const lab = hexToOklab(input);
+  if (!lab) return null;
+  const c = Math.hypot(lab.a, lab.b);
+  let h = (Math.atan2(lab.b, lab.a) * 180) / Math.PI;
+  if (h < 0) h += 360;
+  return { l: lab.L, c, h };
+}
+
+/** OKLCH to hex. Chroma is reduced until the color fits in sRGB. */
+export function oklchToHex(l: number, c: number, h: number): string {
+  const lightness = Math.min(1, Math.max(0, l));
+  const chroma = Math.max(0, c);
+  const full = oklabToSrgb(lightness, chroma, h);
+  if (full) return formatHex(full);
+  let lo = 0;
+  let hi = chroma;
+  let best = oklabToSrgb(lightness, 0, h);
+  for (let step = 0; step < 16; step += 1) {
+    const mid = (lo + hi) / 2;
+    const rgb = oklabToSrgb(lightness, mid, h);
+    if (rgb) {
+      best = rgb;
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  return formatHex(best ?? { r: lightness * 255, g: lightness * 255, b: lightness * 255 });
+}
+
+/**
+ * Perceptual distance in OKLab, scaled by 100 so the units sit near CIE ΔE.
+ * Identical colors are 0. A clearly different accent is usually above 10.
+ */
+export function deltaE(first: string, second: string): number {
+  const a = hexToOklab(first);
+  const b = hexToOklab(second);
+  if (!a || !b) return 100;
+  return Math.hypot(a.L - b.L, a.a - b.a, a.b - b.b) * 100;
+}
+
+export function mixOklch(first: string, second: string, amount: number): string {
+  const a = hexToOklch(first);
+  const b = hexToOklch(second);
+  if (!a || !b) return first;
+  const weight = Math.max(0, Math.min(1, amount));
+  let dh = b.h - a.h;
+  if (dh > 180) dh -= 360;
+  if (dh < -180) dh += 360;
+  const hue = (a.h + dh * weight + 360) % 360;
+  return oklchToHex(a.l + (b.l - a.l) * weight, a.c + (b.c - a.c) * weight, hue);
+}
+
 /** Move a text color until it clears a contrast ratio against the background. */
 export function ensureContrast(foreground: string, background: string, minimum: number): string {
   let color = foreground;

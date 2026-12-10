@@ -19,6 +19,7 @@
       "buzzwords",
       "fake-testimonial",
       "filler-headline",
+      "generic-headline",
       "em-dash"
     ]
   },
@@ -46,7 +47,14 @@
       },
       "touchTargetMinimumPx": 44,
       "overflowDesktop": false,
-      "overflowMobile": false
+      "overflowMobile": false,
+      "sectionFingerprints": [
+        "stack:prose+h1+prose+div",
+        "grid2:h2+prose",
+        "grid2:h2+list",
+        "grid2:h2+data"
+      ],
+      "repeatedSectionStructure": null
     }
   }
 }

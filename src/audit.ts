@@ -34,6 +34,8 @@ export interface AuditReport {
     touchTargetMinimumPx: number;
     overflowDesktop: boolean;
     overflowMobile: boolean;
+    sectionFingerprints: string[];
+    repeatedSectionStructure: string | null;
   };
 }
 
@@ -41,6 +43,18 @@ const WEIGHT: Record<Severity, number> = { high: 12, medium: 7, low: 3 };
 
 function round1(value: number): number {
   return Math.round(value * 10) / 10;
+}
+
+/** The structural pattern that shows up 3 or more times, if any. */
+export function repeatedStructure(fingerprints: string[]): string | null {
+  const counts = new Map<string, number>();
+  for (const fingerprint of fingerprints) {
+    counts.set(fingerprint, (counts.get(fingerprint) ?? 0) + 1);
+  }
+  for (const [fingerprint, count] of counts) {
+    if (count >= 3) return fingerprint;
+  }
+  return null;
 }
 
 export function scoreFindings(findings: Finding[]): { score: number; verdict: Verdict } {
@@ -205,6 +219,19 @@ function buildFindings(desktop: DomMetrics, mobile: DomMetrics): Finding[] {
     });
   }
 
+  const repeated = repeatedStructure(desktop.sectionFingerprints ?? []);
+  if (repeated) {
+    const count = (desktop.sectionFingerprints ?? []).filter((fingerprint) => fingerprint === repeated).length;
+    push({
+      id: 'section-repetition',
+      severity: 'medium',
+      category: 'layout',
+      message: `${count} sections share the structure “${repeated}”. The page is repeating one template.`,
+      fix: 'Change the third section’s skeleton: a full-width media band, a data list, or a split. Do not stack three sections with the same columns.',
+      evidence: repeated,
+    });
+  }
+
   for (const hit of auditCopy(desktop.text)) {
     push({
       id: hit.id,
@@ -246,6 +273,8 @@ export function reportFromMetrics(desktop: DomMetrics, mobile: DomMetrics): Audi
       touchTargetMinimumPx: 44,
       overflowDesktop: desktop.overflow,
       overflowMobile: mobile.overflow,
+      sectionFingerprints: desktop.sectionFingerprints ?? [],
+      repeatedSectionStructure: repeatedStructure(desktop.sectionFingerprints ?? []),
     },
   };
 }

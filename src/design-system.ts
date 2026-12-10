@@ -1,5 +1,12 @@
-import { contrastRatio, ensureContrast, isSlopColor, parseHex } from './color.js';
+import { contrastRatio, ensureContrast, isSlopColor, mixOklch, parseHex } from './color.js';
+import { missingFacts } from './facts.js';
+import { findPairByFamily, selectFontPair, type FontPair } from './fonts.js';
+import { readHistory, writeHistory } from './history.js';
 import type { Density, InspirationTokens, RadiusFeel } from './inspiration.js';
+import { extractFromPublicUrl } from './inspiration.js';
+import { generatePaletteCandidates, palettesTooClose, type Palette, type PaletteCandidate } from './palette.js';
+import { planSections, type SectionPlan } from './sections.js';
+import { activeTasteRules, interpretTaste, type TasteRule } from './taste.js';
 import { getTheme } from './themes.js';
 
 export const LAYOUTS = [
@@ -29,6 +36,19 @@ export interface DesignSystemInput {
   colorTemperature?: ColorTemperature;
   shortcut?: string;
   referenceTokens?: Partial<InspirationTokens>;
+  /** Up to three public URLs. Each is read with extract_inspiration. Failures are skipped. */
+  referenceUrls?: string[];
+  /** Optional extra seed so a caller can force a different draw. */
+  seed?: string;
+  /** Test hook. Omit it and the generator uses the clock. */
+  nonce?: number;
+  dataDir?: string;
+}
+
+export interface ReferenceNote {
+  url: string;
+  ok: boolean;
+  message?: string;
 }
 
 export interface DesignSystem {
@@ -41,6 +61,7 @@ export interface DesignSystem {
   };
   shortcut: string | null;
   fonts: {
+    pairId: string;
     display: string;
     text: string;
     mono: string | null;
@@ -60,6 +81,8 @@ export interface DesignSystem {
     h1Ratio: number;
     measure: string;
   };
+  /** The selected palette is `tokens`. These are three distinct alternates, index 0 matching the selection when it was generated. */
+  paletteCandidates: PaletteCandidate[];
   css: string;
   layout: {
     archetype: LayoutArchetype;
@@ -68,6 +91,17 @@ export interface DesignSystem {
     measure: string;
     notes: string;
   };
+  sectionPlan: SectionPlan;
+  missingFacts: ReturnType<typeof missingFacts>;
+  referenceNotes: ReferenceNote[];
+  tasteRules: {
+    id: string;
+    scope: string;
+    element: string;
+    sentiment: 'like' | 'dislike';
+    rule: string;
+    weight: number;
+  }[];
   guardrails: string[];
   contrast: {
     inkOnPaper: number;
@@ -80,85 +114,19 @@ export interface DesignSystem {
   voice: string;
 }
 
-interface Palette {
-  paper: string;
-  ink: string;
-  muted: string;
-  rule: string;
-  accent: string;
-}
-
-interface FontPair {
+interface FontRecord {
+  id: string;
   display: string;
   text: string;
-  mono: string | null;
-  href: string | null;
-  stackDisplay: string;
-  stackText: string;
-  note: string;
-  h1Ratio: number;
+  at: string;
 }
 
-const PALETTES: Record<ColorTemperature, Palette> = {
-  warm: { paper: '#f4f0e6', ink: '#1e1a16', muted: '#5e584e', rule: '#ddd4c4', accent: '#6e2f1c' },
-  cool: { paper: '#eef1ee', ink: '#1a2428', muted: '#3e4f4e', rule: '#d5ddd8', accent: '#16574b' },
-  neutral: { paper: '#f7f7f5', ink: '#111111', muted: '#4d4d4d', rule: '#d8d8d4', accent: '#9a3412' },
-  'dark-studio': { paper: '#10110f', ink: '#e7e4dc', muted: '#b7b3a6', rule: '#2c2d2a', accent: '#c6f135' },
-  'high-contrast': { paper: '#ffffff', ink: '#111111', muted: '#3a3a3a', rule: '#111111', accent: '#9f1d1d' },
-};
+interface PaletteRecord extends Palette {
+  at: string;
+}
 
-const FONTS: Record<TypographyMood, FontPair> = {
-  'editorial-serif': {
-    display: 'Fraunces',
-    text: 'Source Sans 3',
-    mono: null,
-    href: 'https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,560;9..144,650&family=Source+Sans+3:wght@400;500&display=swap',
-    stackDisplay: '"Fraunces", "Iowan Old Style", Palatino, Georgia, serif',
-    stackText: '"Source Sans 3", "Avenir Next", "Segoe UI", sans-serif',
-    note: 'Fraunces for the headline and one quote. Source Sans 3 for everything else.',
-    h1Ratio: 3.8,
-  },
-  'swiss-grotesk': {
-    display: 'Schibsted Grotesk',
-    text: 'Schibsted Grotesk',
-    mono: null,
-    href: 'https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600&display=swap',
-    stackDisplay: '"Schibsted Grotesk", "Helvetica Neue", Helvetica, Arial, sans-serif',
-    stackText: '"Schibsted Grotesk", "Helvetica Neue", Helvetica, Arial, sans-serif',
-    note: 'One grotesque. Hierarchy comes from size and a single rule, not a second family.',
-    h1Ratio: 3.2,
-  },
-  'technical-mono': {
-    display: 'IBM Plex Sans',
-    text: 'IBM Plex Sans',
-    mono: 'IBM Plex Mono',
-    href: 'https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap',
-    stackDisplay: '"IBM Plex Sans", "Helvetica Neue", sans-serif',
-    stackText: '"IBM Plex Sans", "Helvetica Neue", sans-serif',
-    note: 'Plex Sans for reading. Plex Mono for labels and keys only, never for a paragraph.',
-    h1Ratio: 2.2,
-  },
-  'humanist-warm': {
-    display: 'Newsreader',
-    text: 'Outfit',
-    mono: null,
-    href: 'https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Outfit:wght@400;500&display=swap',
-    stackDisplay: 'Newsreader, "Iowan Old Style", Georgia, serif',
-    stackText: 'Outfit, "Avenir Next", "Segoe UI", sans-serif',
-    note: 'Newsreader for the name. Outfit for the body and the UI. No script face.',
-    h1Ratio: 3,
-  },
-  'display-bold': {
-    display: 'Syne',
-    text: 'Public Sans',
-    mono: null,
-    href: 'https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500&family=Syne:wght@600;700&display=swap',
-    stackDisplay: 'Syne, "Avenir Next", "Segoe UI", sans-serif',
-    stackText: '"Public Sans", "Avenir Next", "Segoe UI", sans-serif',
-    note: 'Syne only for the H1. Public Sans for the rest. Do not set body copy in the display face.',
-    h1Ratio: 4.2,
-  },
-};
+const PALETTE_HISTORY = 'palette-history.json';
+const FONT_HISTORY = 'font-history.json';
 
 const LAYOUTS_DETAIL: Record<
   LayoutArchetype,
@@ -206,46 +174,137 @@ const LAYOUTS_DETAIL: Record<
   },
 };
 
-export function createDesignSystem(input: DesignSystemInput): DesignSystem {
+function isPaletteRecord(value: unknown): value is PaletteRecord {
+  if (!value || typeof value !== 'object') return false;
+  const record = value as PaletteRecord;
+  return [record.paper, record.ink, record.muted, record.rule, record.accent].every(
+    (color) => typeof color === 'string' && parseHex(color),
+  );
+}
+
+function isFontRecord(value: unknown): value is FontRecord {
+  if (!value || typeof value !== 'object') return false;
+  const record = value as FontRecord;
+  return typeof record.display === 'string' && typeof record.text === 'string';
+}
+
+export async function createDesignSystem(input: DesignSystemInput): Promise<DesignSystem> {
   const brief = input.brief?.trim() || null;
   const shortcutTheme = input.shortcut ? getTheme(input.shortcut) : undefined;
   if (input.shortcut && !shortcutTheme) {
     throw new Error(`Unknown shortcut "${input.shortcut}". Call list_themes for the ids.`);
   }
+  const extracted = await blendReferenceUrls(input.referenceUrls);
+  const referenceTokens = mergeTokens(extracted.tokens, input.referenceTokens);
   const inferred = inferAxes(brief);
-  const layout = input.layout ?? shortcutTheme?.shortcut.layout ?? inferred.layout;
-  const typography = input.typography ?? shortcutTheme?.shortcut.typography ?? inferred.typography;
-  const colorTemperature = input.colorTemperature ?? shortcutTheme?.shortcut.colorTemperature ?? inferred.colorTemperature;
+  const explicitType = input.typography !== undefined;
+  const explicitColor = input.colorTemperature !== undefined;
+  let layout = input.layout ?? shortcutTheme?.shortcut.layout ?? inferred.layout;
+  let typography = input.typography ?? shortcutTheme?.shortcut.typography ?? inferred.typography;
+  let colorTemperature = input.colorTemperature ?? shortcutTheme?.shortcut.colorTemperature ?? inferred.colorTemperature;
+  const taste = await activeTasteRules(input.dataDir, brief);
+  const tasteBias = interpretTaste(taste);
+  const colorLocked = explicitColor || Boolean(shortcutTheme);
+  const typeLocked = explicitType || Boolean(shortcutTheme);
+  const layoutLocked = input.layout !== undefined || Boolean(shortcutTheme);
+  if (!colorLocked) colorTemperature = applyTasteColor(colorTemperature, tasteBias);
+  if (!typeLocked) typography = applyTasteType(typography, tasteBias);
+  if (!layoutLocked) layout = applyTasteLayout(layout, tasteBias);
   const layoutDetail = LAYOUTS_DETAIL[layout];
-  const fonts = input.typography || !shortcutTheme ? FONTS[typography] : fontsFromShortcut(shortcutTheme, typography);
-  const referenceColors = Boolean(
-    input.referenceTokens?.surface || input.referenceTokens?.ink || input.referenceTokens?.accent,
-  );
-  const basePalette =
-    input.colorTemperature || referenceColors || !shortcutTheme
-      ? PALETTES[colorTemperature]
-      : {
-          paper: shortcutTheme.tokens.paper,
-          ink: shortcutTheme.tokens.ink,
-          muted: shortcutTheme.tokens.muted,
-          rule: shortcutTheme.tokens.rule,
-          accent: shortcutTheme.tokens.accent,
-        };
-  const palette = safePalette(applyReference(basePalette, input.referenceTokens));
-  const radius = input.referenceTokens?.radius ?? layoutDetail.radius;
-  const density = input.referenceTokens?.density ?? layoutDetail.density;
-  const h1Ratio = clampRatio(input.referenceTokens?.h1ToBodyRatio ?? fonts.h1Ratio);
+  const recentFonts = (await readHistory<unknown>(input.dataDir, FONT_HISTORY)).filter(isFontRecord);
+  const recentPalettes = (await readHistory<unknown>(input.dataDir, PALETTE_HISTORY)).filter(isPaletteRecord);
+  const lastFont = recentFonts.at(-1) ?? null;
+  const useShortcutFonts = Boolean(shortcutTheme) && !explicitType;
+  let fonts: FontPair = useShortcutFonts
+    ? fontsFromShortcut(shortcutTheme!, typography)
+    : selectFontPair({
+        brief,
+        mood: typography,
+        seed: input.seed,
+        avoid: lastFont,
+      });
+  if (!typeLocked && tasteBias.fontFamily) {
+    const named = findPairByFamily(tasteBias.fontFamily);
+    const sameAsLast = Boolean(lastFont && named && named.display === lastFont.display && named.text === lastFont.text);
+    if (named && !sameAsLast) {
+      fonts = named;
+      if (!named.moods.includes(typography)) typography = named.defaultFor ?? named.moods[0];
+    }
+  }
+  if (!useShortcutFonts && referenceTokens.displayFamily) {
+    const matched = findPairByFamily(referenceTokens.displayFamily);
+    const sameAsLast = Boolean(lastFont && matched && matched.display === lastFont.display && matched.text === lastFont.text);
+    if (matched && matched.moods.includes(typography) && !sameAsLast) fonts = matched;
+  }
+
+  const referenceColors = Boolean(referenceTokens.surface || referenceTokens.ink || referenceTokens.accent);
+  const useShortcutPalette = Boolean(shortcutTheme) && !explicitColor && !referenceColors;
+  const nonce = input.nonce ?? Math.floor(Date.now() % 9973) + Math.floor(Math.random() * 50);
+  const radius = referenceTokens.radius ?? tasteBias.radius ?? layoutDetail.radius;
+  const density = referenceTokens.density ?? tasteBias.density ?? layoutDetail.density;
+  const paletteBrief = [brief, ...tasteBias.hueWords].filter(Boolean).join(' ');
+  const generated = generatePaletteCandidates({
+    brief: paletteBrief,
+    temperature: colorTemperature,
+    seed: input.seed ?? shortcutTheme?.id,
+    nonce,
+    count: useShortcutPalette ? 2 : 3,
+    avoid: recentPalettes,
+  });
+  let palette: Palette;
+  let paletteCandidates: PaletteCandidate[];
+  if (useShortcutPalette && shortcutTheme) {
+    palette = {
+      paper: shortcutTheme.tokens.paper,
+      ink: shortcutTheme.tokens.ink,
+      muted: shortcutTheme.tokens.muted,
+      rule: shortcutTheme.tokens.rule,
+      accent: shortcutTheme.tokens.accent,
+    };
+    const alternates = generated.filter((candidate) => !palettesTooClose(candidate, palette)).slice(0, 2);
+    paletteCandidates = [toCandidate(palette, 'shortcut'), ...alternates];
+    while (paletteCandidates.length < 3) {
+      paletteCandidates.push(generated[paletteCandidates.length - 1] ?? toCandidate(palette, 'shortcut'));
+    }
+  } else {
+    paletteCandidates = generated;
+    palette = generated[0];
+  }
+  palette = safePalette(applyReference(palette, referenceTokens));
+  paletteCandidates = [{ ...toCandidate(palette, paletteCandidates[0]?.name ?? 'selected'), ...measureCandidate(palette) }, ...paletteCandidates.slice(1)];
+  if (paletteCandidates.length > 3) paletteCandidates = paletteCandidates.slice(0, 3);
+
+  const seenTaste = new Set<string>();
+  const tasteLines = taste.flatMap((rule) => {
+    const line = tasteLine(rule);
+    if (seenTaste.has(line)) return [];
+    seenTaste.add(line);
+    return [line];
+  });
+  const h1Ratio = clampRatio(referenceTokens.h1ToBodyRatio ?? fonts.h1Ratio);
   const contrast = measureContrast(palette);
   if (!contrast.passesAa) {
     throw new Error('Generated palette failed WCAG AA after adjustment.');
   }
   const css = renderCss({ palette, fonts, radius, density, h1Ratio, measure: layoutDetail.measure, brief });
+  const facts = missingFacts(brief);
+  const sectionPlan = planSections({ layout, brief, industry: brief });
+  await writeHistory<PaletteRecord>(
+    input.dataDir,
+    PALETTE_HISTORY,
+    [...recentPalettes, { ...palette, at: new Date().toISOString() }],
+  );
+  await writeHistory<FontRecord>(input.dataDir, FONT_HISTORY, [
+    ...recentFonts,
+    { id: fonts.id, display: fonts.display, text: fonts.text, at: new Date().toISOString() },
+  ]);
   return {
     kind: 'design-system',
     brief,
     axes: { layout, typography, colorTemperature },
     shortcut: shortcutTheme?.id ?? null,
     fonts: {
+      pairId: fonts.id,
       display: fonts.display,
       text: fonts.text,
       mono: fonts.mono,
@@ -265,6 +324,7 @@ export function createDesignSystem(input: DesignSystemInput): DesignSystem {
       h1Ratio,
       measure: layoutDetail.measure,
     },
+    paletteCandidates,
     css,
     layout: {
       archetype: layout,
@@ -273,9 +333,59 @@ export function createDesignSystem(input: DesignSystemInput): DesignSystem {
       measure: layoutDetail.measure,
       notes: layoutDetail.notes,
     },
-    guardrails: guardrails(brief, fonts, layoutDetail.notes),
+    sectionPlan,
+    missingFacts: facts,
+    referenceNotes: extracted.notes,
+    tasteRules: taste.map(publishTasteRule),
+    guardrails: [
+      ...guardrails(brief, fonts, layoutDetail.notes, facts.items.map((item) => item.label)),
+      ...tasteLines,
+    ],
     contrast,
     voice: voiceFor(brief),
+  };
+}
+
+async function blendReferenceUrls(urls: string[] | undefined): Promise<{ tokens: Partial<InspirationTokens>[]; notes: ReferenceNote[] }> {
+  const list = (urls ?? []).map((url) => url.trim()).filter(Boolean).slice(0, 3);
+  const tokens: Partial<InspirationTokens>[] = [];
+  const notes: ReferenceNote[] = [];
+  for (const url of list) {
+    try {
+      const brief = await extractFromPublicUrl(url);
+      tokens.push(brief.tokens);
+      notes.push({ url, ok: true });
+    } catch (error) {
+      notes.push({ url, ok: false, message: error instanceof Error ? error.message : 'Could not read that URL.' });
+    }
+  }
+  return { tokens, notes };
+}
+
+function mergeTokens(extracted: Partial<InspirationTokens>[], explicit: Partial<InspirationTokens> | undefined): Partial<InspirationTokens> {
+  const merged: Partial<InspirationTokens> = {};
+  for (const tokens of extracted) {
+    merged.surface = merged.surface ?? tokens.surface;
+    merged.ink = merged.ink ?? tokens.ink;
+    merged.muted = merged.muted ?? tokens.muted;
+    merged.accent = merged.accent ?? tokens.accent;
+    merged.displayFamily = merged.displayFamily ?? tokens.displayFamily;
+    merged.bodyFamily = merged.bodyFamily ?? tokens.bodyFamily;
+    merged.h1ToBodyRatio = merged.h1ToBodyRatio ?? tokens.h1ToBodyRatio;
+    merged.radius = merged.radius ?? tokens.radius;
+    merged.density = merged.density ?? tokens.density;
+  }
+  if (!explicit) return merged;
+  return {
+    surface: explicit.surface ?? merged.surface,
+    ink: explicit.ink ?? merged.ink,
+    muted: explicit.muted ?? merged.muted,
+    accent: explicit.accent ?? merged.accent,
+    displayFamily: explicit.displayFamily ?? merged.displayFamily,
+    bodyFamily: explicit.bodyFamily ?? merged.bodyFamily,
+    h1ToBodyRatio: explicit.h1ToBodyRatio ?? merged.h1ToBodyRatio,
+    radius: explicit.radius ?? merged.radius,
+    density: explicit.density ?? merged.density,
   };
 }
 
@@ -285,25 +395,32 @@ function inferAxes(brief: string | null): {
   colorTemperature: ColorTemperature;
 } {
   const text = (brief ?? '').toLowerCase();
+  if (/roof|plumb|electric|contractor|construction|remodel|hvac|mason|trades/.test(text)) {
+    return { layout: 'asymmetric-split', typography: 'display-bold', colorTemperature: 'warm' };
+  }
   if (/coffee|roaster|bakery|ceramic|supper|wood|restaurant|wine|bread/.test(text)) {
     return { layout: 'editorial', typography: 'editorial-serif', colorTemperature: 'warm' };
   }
-  if (/ios|utility|app|developer|api|dashboard|\btool\b/.test(text)) {
+  if (/ios|utility|app|developer|api|dashboard|\btool\b|saas|software/.test(text)) {
     return { layout: 'dense-tool', typography: 'technical-mono', colorTemperature: 'dark-studio' };
   }
-  if (/clinic|inn|guide|practice|ledger|directory/.test(text)) {
+  if (/clinic|inn|guide|practice|ledger|directory|dental/.test(text)) {
     return { layout: 'directory-grid', typography: 'swiss-grotesk', colorTemperature: 'cool' };
   }
-  if (/portfolio|gallery|poster/.test(text)) {
+  if (/law|attorney|legal|cpa|account/.test(text)) {
+    return { layout: 'editorial', typography: 'editorial-serif', colorTemperature: 'neutral' };
+  }
+  if (/portfolio|gallery|poster|studio/.test(text)) {
     return { layout: 'single-column-showcase', typography: 'display-bold', colorTemperature: 'neutral' };
   }
   return { layout: 'single-column-showcase', typography: 'humanist-warm', colorTemperature: 'neutral' };
 }
 
 function fontsFromShortcut(theme: NonNullable<ReturnType<typeof getTheme>>, mood: TypographyMood): FontPair {
-  const fallback = FONTS[mood];
+  const fallback = selectFontPair({ brief: null, mood, avoid: null });
   return {
     ...fallback,
+    id: `shortcut:${theme.id}`,
     display: theme.typography.display,
     text: theme.typography.text,
     note: theme.typography.note,
@@ -329,31 +446,49 @@ function applyReference(base: Palette, reference: Partial<InspirationTokens> | u
   const surface = safeHex(reference.surface);
   const ink = safeHex(reference.ink);
   if (surface && !isSlopColor(surface)) {
-    const inkCandidate = ink && !isSlopColor(ink) ? ink : base.ink;
-    if (contrastRatio(inkCandidate, surface) >= 4.5) {
-      next.paper = surface;
+    const mixedSurface = mixIfSafe(next.paper, surface);
+    const inkCandidate = ink && !isSlopColor(ink) ? mixIfSafe(next.ink, ink) : next.ink;
+    if (contrastRatio(inkCandidate, mixedSurface) >= 4.5) {
+      next.paper = mixedSurface;
       next.ink = inkCandidate;
-    } else if (contrastRatio(base.ink, surface) >= 4.5) {
-      next.paper = surface;
+    } else if (contrastRatio(next.ink, mixedSurface) >= 4.5) {
+      next.paper = mixedSurface;
+    } else if (contrastRatio(inkCandidate, next.paper) >= 4.5) {
+      next.ink = inkCandidate;
     }
-  } else if (ink && !isSlopColor(ink) && contrastRatio(ink, next.paper) >= 4.5) {
-    next.ink = ink;
+  } else if (ink && !isSlopColor(ink)) {
+    const mixedInk = mixIfSafe(next.ink, ink);
+    if (contrastRatio(mixedInk, next.paper) >= 4.5) next.ink = mixedInk;
   }
   const accent = safeHex(reference.accent);
-  if (accent && !isSlopColor(accent) && contrastRatio(accent, next.paper) >= 4.5 && accent !== next.ink) {
-    next.accent = accent;
+  if (accent && !isSlopColor(accent)) {
+    const mixed = mixIfSafe(next.accent, accent);
+    if (!isSlopColor(mixed) && contrastRatio(mixed, next.paper) >= 4.5 && mixed !== next.ink) next.accent = mixed;
+    else if (contrastRatio(accent, next.paper) >= 4.5 && accent !== next.ink) next.accent = accent;
+  }
+  const muted = safeHex(reference.muted);
+  if (muted && !isSlopColor(muted) && contrastRatio(muted, next.paper) >= 4.5) {
+    const mixed = mixIfSafe(next.muted, muted);
+    if (!isSlopColor(mixed) && contrastRatio(mixed, next.paper) >= 4.5) next.muted = mixed;
   }
   return next;
 }
 
+function mixIfSafe(current: string, incoming: string): string {
+  if (isSlopColor(incoming)) return current;
+  const mixed = mixOklch(current, incoming, 0.45);
+  return isSlopColor(mixed) ? current : mixed;
+}
+
 function safePalette(palette: Palette): Palette {
   const paper = palette.paper;
+  const fallbackAccent = isSlopColor(palette.accent) ? '#9a3412' : palette.accent;
   return {
     paper,
     ink: ensureContrast(palette.ink, paper, 4.5),
     muted: ensureContrast(palette.muted, paper, 4.5),
     rule: palette.rule,
-    accent: ensureContrast(isSlopColor(palette.accent) ? '#9a3412' : palette.accent, paper, 4.5),
+    accent: ensureContrast(isSlopColor(fallbackAccent) ? '#9a3412' : fallbackAccent, paper, 4.5),
   };
 }
 
@@ -370,6 +505,22 @@ function measureContrast(palette: Palette): DesignSystem['contrast'] {
     bodyMinimum: 4.5,
     passesAa: !slop && inkOnPaper >= 4.5 && mutedOnPaper >= 4.5 && accentOnPaper >= 4.5,
   };
+}
+
+function measureCandidate(palette: Palette): Pick<PaletteCandidate, 'contrast'> {
+  const contrast = measureContrast(palette);
+  return {
+    contrast: {
+      inkOnPaper: contrast.inkOnPaper,
+      mutedOnPaper: contrast.mutedOnPaper,
+      accentOnPaper: contrast.accentOnPaper,
+      passesAa: contrast.passesAa,
+    },
+  };
+}
+
+function toCandidate(palette: Palette, name: string): PaletteCandidate {
+  return { ...palette, name, ...measureCandidate(palette) };
 }
 
 function renderCss(input: {
@@ -412,19 +563,69 @@ function renderCss(input: {
 }`;
 }
 
-function guardrails(brief: string | null, fonts: FontPair, layoutNote: string): string[] {
+function guardrails(brief: string | null, fonts: FontPair, layoutNote: string, missing: string[]): string[] {
   return [
     'Do not use a purple, indigo, cyan, or pink gradient, a neon glow, or backdrop-filter glass.',
     `Use ${fonts.display}${fonts.display === fonts.text ? '' : ` and ${fonts.text}`}${fonts.mono ? `. ${fonts.mono} is for labels only` : ''}. Do not add a third family.`,
     'Body text stays near the measure token. The H1 uses --h1-ratio against the body size, at least 1.8×.',
-    'One accent, on one action. Neutrals do the rest. Every text color must clear 4.5:1, large text 3:1.',
+    'One accent, on one action. Neutrals do the rest. Body text must clear 4.5:1. Large text (24px, or about 19px bold) must clear 3:1.',
     'Controls are at least 44×44px. Space on the 8pt scale in the tokens.',
+    'Follow sectionPlan. Do not place three sections with the same structure in a row. Include the full-width band and the proof section.',
     layoutNote,
+    missing.length > 0
+      ? `These facts are not in the brief. Ask for them, or do not invent them: ${missing.join('; ')}.`
+      : 'The brief already names the facts this page needs. Use those. Do not add a fake license, year, or quote.',
     brief
       ? `Write about ${brief}. Use a place, price, time, or material. Do not copy a reference site's sentences.`
       : 'Name the thing in the H1. Do not use a slogan that could ship on any other product.',
-    'The five theme presets are shortcuts. Change an axis instead of restyling the same preset.',
+    'The five theme presets are shortcuts. Change an axis instead of restyling the same preset. Pass 1–2 real reference URLs when the user did not supply one.',
   ];
+}
+
+function applyTasteColor(
+  current: ColorTemperature,
+  bias: ReturnType<typeof interpretTaste>,
+): ColorTemperature {
+  if (bias.colorTemperature && !bias.vetoColor.includes(bias.colorTemperature)) return bias.colorTemperature;
+  if (bias.vetoColor.includes(current)) {
+    const order: ColorTemperature[] = ['warm', 'neutral', 'high-contrast', 'cool', 'dark-studio'];
+    return order.find((item) => !bias.vetoColor.includes(item)) ?? current;
+  }
+  return current;
+}
+
+function applyTasteType(current: TypographyMood, bias: ReturnType<typeof interpretTaste>): TypographyMood {
+  if (bias.typography && !bias.vetoTypography.includes(bias.typography)) return bias.typography;
+  if (bias.vetoTypography.includes(current)) {
+    const order: TypographyMood[] = ['swiss-grotesk', 'humanist-warm', 'editorial-serif', 'display-bold', 'technical-mono'];
+    return order.find((item) => !bias.vetoTypography.includes(item)) ?? current;
+  }
+  return current;
+}
+
+function applyTasteLayout(current: LayoutArchetype, bias: ReturnType<typeof interpretTaste>): LayoutArchetype {
+  if (bias.layout && !bias.vetoLayout.includes(bias.layout)) return bias.layout;
+  if (bias.vetoLayout.includes(current)) {
+    const order: LayoutArchetype[] = ['editorial', 'asymmetric-split', 'directory-grid', 'dense-tool', 'single-column-showcase'];
+    return order.find((item) => !bias.vetoLayout.includes(item)) ?? current;
+  }
+  return current;
+}
+
+function publishTasteRule(rule: TasteRule): DesignSystem['tasteRules'][number] {
+  return {
+    id: rule.id,
+    scope: rule.scope,
+    element: rule.element,
+    sentiment: rule.sentiment,
+    rule: rule.proposedRule,
+    weight: rule.weight,
+  };
+}
+
+function tasteLine(rule: TasteRule): string {
+  const stance = rule.sentiment === 'like' ? 'follow' : 'avoid';
+  return `Taste (${rule.scope}, ${rule.element}, ${stance}): ${rule.proposedRule}`;
 }
 
 function voiceFor(brief: string | null): string {

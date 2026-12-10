@@ -27,5 +27,7 @@ ENV HOST=0.0.0.0 \
     DATA_DIR=/data \
     NODE_ENV=production
 
+# Railway rejects Dockerfiles that declare VOLUME. The app still writes to DATA_DIR.
+RUN mkdir -p /data
 EXPOSE 8080
 CMD ["node", "dist/index.js"]

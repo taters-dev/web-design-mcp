@@ -12,7 +12,7 @@ export interface Config {
   version: string;
 }
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 
 function cleanToken(value: string | undefined): string | undefined {
   const token = value?.trim();

@@ -17,8 +17,24 @@ export interface SavedImage {
   base64: string;
 }
 
+export interface CritiqueRubric {
+  prompt: string;
+  lookFor: string[];
+}
+
+export const CRITIQUE_RUBRIC: CritiqueRubric = {
+  prompt:
+    'Would an agency designer spot this as a template? Name the 3 most generic elements and give specific CSS/layout fixes.',
+  lookFor: [
+    'A hero headline that still works if you swap in a competitor’s name.',
+    'Three sections in a row with the same columns, cards, or label-and-blurb skeleton.',
+    'Default type, a large radius on every box, or a purple, cyan, or pink accent.',
+  ],
+};
+
 export interface ScreenshotSet {
   images: SavedImage[];
+  critiqueRubric: CritiqueRubric;
 }
 
 export interface Walkthrough {
@@ -83,7 +99,7 @@ export async function captureScreenshots(
       await page.close();
     }
   }
-  return { images };
+  return { images, critiqueRubric: CRITIQUE_RUBRIC };
 }
 
 async function smoothScroll(page: import('playwright').Page, targetY: number): Promise<void> {
@@ -173,10 +189,12 @@ export async function recordWalkthrough(
   const mp4Name = `${stamp}-walkthrough.mp4`;
   const mp4Path = path.join(directory, mp4Name);
   try {
-    await transcodeMp4(webmPath, mp4Path);
+    const capDesktop = viewportName === 'desktop';
+    await transcodeMp4(webmPath, mp4Path, capDesktop);
     const mp4 = await readFile(mp4Path);
     await storage.put(mediaKey(mp4Name), mp4, 'video/mp4');
     const durationSeconds = await probeDuration(mp4Path);
+    const videoSize = await probeVideoSize(mp4Path);
     const keyframes: SavedImage[] = [];
     for (let index = 0; index < frames.length; index += 1) {
       const frame = frames[index];
@@ -188,8 +206,8 @@ export async function recordWalkthrough(
       url: urls.media(mp4Name),
       contentType: 'video/mp4',
       durationSeconds,
-      width: viewport.width,
-      height: viewport.height,
+      width: videoSize?.width ?? viewport.width,
+      height: videoSize?.height ?? viewport.height,
       keyframes,
     };
   } finally {
@@ -197,22 +215,67 @@ export async function recordWalkthrough(
   }
 }
 
-function transcodeMp4(input: string, output: string): Promise<void> {
-  return run('ffmpeg', [
+/** Desktop walkthroughs are scaled to at most 1280×720 so a 512MB–1GB container can encode them. */
+export const DESKTOP_SCALE_FILTER =
+  "scale=w='min(1280,iw)':h='min(720,ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2";
+
+export function buildFfmpegArgs(input: string, output: string, capDesktop: boolean): string[] {
+  const args = [
     '-y',
+    '-threads',
+    '1',
     '-i',
     input,
     '-an',
     '-c:v',
     'libx264',
+    '-preset',
+    'ultrafast',
+    '-threads',
+    '1',
     '-pix_fmt',
     'yuv420p',
     '-movflags',
     '+faststart',
     '-crf',
-    '23',
-    output,
-  ]);
+    '28',
+  ];
+  if (capDesktop) args.push('-vf', DESKTOP_SCALE_FILTER);
+  args.push(output);
+  return args;
+}
+
+function transcodeMp4(input: string, output: string, capDesktop: boolean): Promise<void> {
+  return run('ffmpeg', buildFfmpegArgs(input, output, capDesktop));
+}
+
+function probeVideoSize(file: string): Promise<{ width: number; height: number } | null> {
+  return new Promise((resolve) => {
+    const child = spawn('ffprobe', [
+      '-v',
+      'error',
+      '-select_streams',
+      'v:0',
+      '-show_entries',
+      'stream=width,height',
+      '-of',
+      'csv=p=0:s=x',
+      file,
+    ]);
+    let stdout = '';
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString();
+    });
+    child.on('error', () => resolve(null));
+    child.on('close', () => {
+      const [width, height] = stdout.trim().split('x').map((value) => Number(value));
+      if (!Number.isFinite(width) || !Number.isFinite(height)) {
+        resolve(null);
+        return;
+      }
+      resolve({ width, height });
+    });
+  });
 }
 
 function probeDuration(file: string): Promise<number | null> {

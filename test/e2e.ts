@@ -20,6 +20,11 @@ const requiredTools = [
   'record_walkthrough',
   'extract_inspiration',
   'create_design_system',
+  'collect_brief',
+  'get_domain_conventions',
+  'plan_sections',
+  'record_taste_feedback',
+  'get_taste_profile',
 ];
 const slopIds = [
   'gradient-slop',
@@ -209,7 +214,10 @@ async function main(): Promise<void> {
 
     const resources = await client.listResources();
     const uris = resources.resources.map((resource) => resource.uri);
-    check(uris.includes('webdesign://guidelines') && uris.includes('webdesign://principles'), 'guidelines and principles resources are listed');
+    check(
+      uris.includes('webdesign://guidelines') && uris.includes('webdesign://principles') && uris.includes('webdesign://taste'),
+      'guidelines, principles, and taste resources are listed',
+    );
     const principlesResource = await client.readResource({ uri: 'webdesign://principles' });
     const guidelinesResource = await client.readResource({ uri: 'webdesign://guidelines' });
     const principlesText = principlesResource.contents.map((item) => ('text' in item ? item.text : '')).join('\n');
@@ -281,6 +289,11 @@ async function main(): Promise<void> {
     const shotJson = firstJson(shots);
     const shotImages = shotJson.images as { label: string; url: string; width: number; height: number }[];
     check(shotImages.length === 4, 'screenshot_page returns 4 saved images');
+    const rubric = shotJson.critiqueRubric as { prompt?: string };
+    check(
+      typeof rubric?.prompt === 'string' && rubric.prompt.includes('agency designer') && rubric.prompt.includes('template'),
+      'screenshot_page includes the template critique rubric',
+    );
 
     await mkdir(path.join(root, 'artifacts'), { recursive: true });
     const shotNames = ['clean-desktop-fold.png', 'clean-desktop-full.png', 'clean-mobile-fold.png', 'clean-mobile-full.png'];
@@ -302,6 +315,14 @@ async function main(): Promise<void> {
     const keyframes = walk.keyframes as { label: string; url: string }[];
     check(imageCount(walkResult) >= 4 && imageCount(walkResult) <= 6, `walkthrough returns 4–6 keyframes (got ${imageCount(walkResult)})`);
     check(keyframes.length >= 4 && keyframes.length <= 6, 'walkthrough JSON lists 4–6 keyframes');
+    check(
+      typeof walk.width === 'number' && (walk.width as number) <= 1280 && (walk.width as number) % 2 === 0,
+      `desktop walkthrough width is even and at most 1280 (got ${String(walk.width)})`,
+    );
+    check(
+      typeof walk.height === 'number' && (walk.height as number) <= 720 && (walk.height as number) % 2 === 0,
+      `desktop walkthrough height is even and at most 720 (got ${String(walk.height)})`,
+    );
     const videoResponse = await fetch(String(walk.url));
     const video = Buffer.from(await videoResponse.arrayBuffer());
     check(videoResponse.status === 200 && video.subarray(4, 8).toString() === 'ftyp', 'walkthrough URL serves an mp4');
@@ -420,6 +441,60 @@ async function main(): Promise<void> {
     const principlesAgainText = principlesAgain.contents.map((item) => ('text' in item ? item.text : '')).join('\n');
     check(principlesAgainText.includes('create_design_system'), 'principles resource points at the composable system');
 
+    const candidates = roaster.paletteCandidates as { accent: string; contrast: { passesAa: boolean } }[];
+    check(Array.isArray(candidates) && candidates.length === 3, 'create_design_system returns 3 palette candidates');
+    const missing = roaster.missingFacts as { items: { label: string }[] };
+    check(Array.isArray(missing?.items) && missing.items.length > 0, 'a short roaster brief reports missing facts');
+    const plan = roaster.sectionPlan as { sections: { pattern: string }[]; rules: string[] };
+    check(Array.isArray(plan?.sections) && plan.sections.length >= 4, 'create_design_system includes a section plan');
+    check(plan.sections.some((section) => section.pattern === 'data-proof'), 'section plan includes proof');
+    check(
+      plan.sections.some((section) => section.pattern === 'media-band' || section.pattern === 'feature-band'),
+      'section plan includes a full-width band',
+    );
+
+    const briefFacts = firstJson(await call(client, 'collect_brief', { industry: 'construction' }));
+    const requiredFacts = briefFacts.required as { label: string }[];
+    check(
+      requiredFacts.some((fact) => /license/i.test(fact.label)),
+      'collect_brief asks a contractor for a license number',
+    );
+    const roofing = firstJson(await call(client, 'get_domain_conventions', { industry: 'roofing contractor' }));
+    check(roofing.id === 'construction', `roofing maps to construction (got ${String(roofing.id)})`);
+    const unknownIndustry = firstJson(await call(client, 'get_domain_conventions', { industry: 'underwater basket weaving' }));
+    check(unknownIndustry.fallback === true, 'unknown industries fall back to the general pack');
+    const planned = firstJson(await call(client, 'plan_sections', { layout: 'editorial', brief: 'neighborhood bakery' }));
+    check(planned.kind === 'section-plan', 'plan_sections returns a plan');
+
+    const badRefs = firstJson(
+      await call(client, 'create_design_system', {
+        brief: 'neighborhood coffee roaster',
+        layout: 'editorial',
+        typography: 'editorial-serif',
+        color_temperature: 'warm',
+        reference_urls: ['http://127.0.0.1/nope', 'http://169.254.169.254/latest/meta-data/'],
+      }),
+    );
+    const referenceNotes = badRefs.referenceNotes as { ok: boolean }[];
+    check(badRefs.kind === 'design-system', 'create_design_system still returns when reference URLs fail');
+    check(referenceNotes.length === 2 && referenceNotes.every((note) => note.ok === false), 'each bad reference URL is reported and skipped');
+
+    const rhythmHtml = `<!doctype html><html><head><meta charset="utf-8"><title>Placeholder</title>
+<style>body{font-family:Georgia,serif;background:#fff;color:#111;margin:24px}section{display:grid;grid-template-columns:8rem 1fr;gap:16px;margin:24px 0}a,button{display:inline-flex;min-width:44px;min-height:44px}</style>
+</head><body>
+<h1>Solutions for modern teams</h1>
+<section><h2>One</h2><p>We design systems so you can ship faster. This isn't just software, it's a partnership.</p></section>
+<section><h2>Two</h2><p>We craft workflows so you can stay aligned. Quality is not just a feature, it's a promise.</p></section>
+<section><h2>Three</h2><p>We build platforms so you can grow revenue. Success is not just growth, it's a journey toward better outcomes for every stakeholder across the wider organization and the community around it.</p></section>
+<p>Call 555-014-2200. Visit https://example.com. Lorem ipsum dolor sit amet. [Company Name] has been serving clients for a while. Licensed &amp; insured. Est.</p>
+<p>Teams need clear tools for daily work and weekly plans. Staff want simple flows for routine jobs and shared tasks. Users like stable pages for common tasks and short notes. People ask short questions about basic plans and real limits. Clients need direct answers about core needs and next steps. Owners want plain language about real costs and time.</p>
+</body></html>`;
+    const rhythm = firstJson(await call(client, 'audit_page', { html: rhythmHtml }));
+    const rhythmIds = new Set((rhythm.findings as { id: string }[]).map((finding) => finding.id));
+    for (const id of ['placeholder', 'unbacked-claim', 'reversal', 'so-you-can', 'flat-rhythm', 'abstract-copy', 'generic-headline', 'section-repetition']) {
+      check(rhythmIds.has(id), `audit catches ${id}`);
+    }
+
     await writeFile(
       path.join(root, 'artifacts', 'audit-comparison.json'),
       JSON.stringify(
@@ -436,6 +511,56 @@ async function main(): Promise<void> {
         null,
         2,
       ),
+    );
+
+    const tasteSaved = firstJson(
+      await call(client, 'record_taste_feedback', {
+        sentiment: 'like',
+        element: 'imagery',
+        proposedRule: 'Use photographs of the actual job site with the city in the caption.',
+        reason: 'Stock hard hats make every contractor site look like the same template.',
+        scope: 'construction',
+        sourceSite: 'a Boise roof',
+      }),
+    );
+    check(
+      tasteSaved.accepted === true && (tasteSaved.status === 'saved' || tasteSaved.status === 'reinforced'),
+      `record_taste_feedback saves a concrete rule (${String(tasteSaved.status)})`,
+    );
+    const tasteVague = firstJson(
+      await call(client, 'record_taste_feedback', {
+        sentiment: 'dislike',
+        element: 'general',
+        proposedRule: 'looks bad',
+        reason: 'I do not like the overall vibe.',
+        scope: 'global',
+      }),
+    );
+    check(tasteVague.accepted === false && tasteVague.status === 'rejected', 'record_taste_feedback rejects a vague note');
+    const tasteProfile = firstJson(await call(client, 'get_taste_profile', { industry: 'roofing' }));
+    const tasteProfileRules = tasteProfile.rules as { proposedRule: string }[];
+    check(
+      tasteProfileRules.some((rule) => rule.proposedRule.includes('job site')),
+      'get_taste_profile returns the construction rule for a roofing alias',
+    );
+    const tasteSystem = firstJson(
+      await call(client, 'create_design_system', {
+        brief: 'residential roofing contractor in Boise',
+        layout: 'asymmetric-split',
+        typography: 'display-bold',
+        color_temperature: 'warm',
+      }),
+    );
+    const injected = tasteSystem.tasteRules as { rule: string; scope: string }[];
+    check(
+      injected.some((rule) => rule.scope === 'construction' && rule.rule.includes('job site')),
+      'create_design_system injects the matching taste rule',
+    );
+    const tasteAudit = firstJson(await call(client, 'audit_page', { html: cleanHtml }));
+    const tasteChecks = tasteAudit.tasteChecks as { rule: string }[];
+    check(
+      Array.isArray(tasteChecks) && tasteChecks.some((check) => check.rule.includes('job site')),
+      'audit_page includes active taste checks',
     );
 
     await client.close();

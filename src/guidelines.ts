@@ -36,6 +36,10 @@ Also avoid:
 - Invented quotes attributed to "Sarah J., CEO at TechCorp" or the same shape (first name, last initial, title, fake company).
 - A stack of em dashes where a period would do. More than a couple on a short page reads as generated.
 - Headlines like "Welcome to the future of innovation." Say what the thing is.
+- Placeholder facts: 555 phone numbers, example.com, lorem ipsum, and [Company Name] brackets.
+- “Licensed & insured” with no license number, and “Est.” with no year.
+- The cadence “isn’t just / not just / is not”, “We [verb] so you can [verb]”, and a run of sentences that are all the same length.
+- Three sections in a row with the same columns. One of them should be a full-width band or a proof list.
 
 ## What to do instead
 

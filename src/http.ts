@@ -107,6 +107,7 @@ export function createApp(deps: HttpDeps): Express {
       storage,
       publicBaseUrl: config.publicBaseUrl,
       version: config.version,
+      dataDir: config.dataDir,
     });
   });
 

@@ -2,9 +2,13 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { assembleHtml } from './assemble.js';
 import { auditTarget, type AuditReport } from './audit.js';
+import { getDomainConventions } from './conventions.js';
 import { createDesignSystem, COLOR_TEMPERATURES, LAYOUTS, TYPOGRAPHY } from './design-system.js';
+import { collectBrief } from './facts.js';
 import { guidelinesMarkdown } from './guidelines.js';
 import { extractFromPreviewHtml, extractFromPublicUrl } from './inspiration.js';
+import { planSections } from './sections.js';
+import { getTasteProfile, recordTasteFeedback, TASTE_ELEMENTS, tasteCheckLines } from './taste.js';
 import { captureScreenshots, recordWalkthrough } from './media.js';
 import { assertHttpUrl, type RenderTarget } from './page.js';
 import { principlesFor, principlesMarkdown, type PrincipleQuery } from './principles.js';
@@ -16,6 +20,7 @@ export interface ServerDeps {
   storage: Storage;
   publicBaseUrl: string;
   version: string;
+  dataDir?: string;
 }
 
 type ToolContent =
@@ -72,7 +77,10 @@ export function createMcpServer(deps: ServerDeps): McpServer {
     {
       instructions: [
         'Design a specific page, not a generic template.',
-        'Before writing HTML, call get_design_principles with topic "all" and create_design_system. The five themes are shortcuts: pass one as shortcut, then change an axis.',
+        'Before writing HTML, call get_design_principles with topic "all", collect_brief, get_domain_conventions, and create_design_system. The five themes are shortcuts: pass one as shortcut, then change an axis.',
+        'When the user did not give a reference site, pass 1–2 real public URLs in that industry as reference_urls.',
+        'Do not invent licenses, years, projects, phone numbers, or quotes. Ask for the facts collect_brief marks as missing.',
+        'When the user reacts to a design, distill a reusable rule and call record_taste_feedback. Vague notes and one-off copy edits are rejected. Contradictions return a conflict id; pass replaceRuleId only after the user confirms.',
         'Publish with publish_preview, then fix every high audit finding until the verdict is "ship".',
         'Use at most two font families, a 55–75 character body measure, one accent for one action, and 44px touch targets.',
         'Do not use purple-to-cyan gradients, glassmorphism, neon glow, emoji feature grids, or filler copy (delve, elevate, unleash, seamlessly, game-changer).',
@@ -149,7 +157,7 @@ export function createMcpServer(deps: ServerDeps): McpServer {
     {
       title: 'Create design system',
       description:
-        'Build a fresh token set from a brief and three axes: layout, typography, and color_temperature. Optional shortcut (a theme id) seeds omitted axes. Optional reference_tokens (from extract_inspiration) nudge color and rhythm without cloning the site. Returns :root CSS, a Google font pairing, a layout cadence, and anti-slop guardrails. Contrast is WCAG AA.',
+        'Build a fresh token set from a brief and three axes: layout, typography, and color_temperature. Optional shortcut (a theme id) seeds omitted axes. Returns :root CSS, a Google font pairing, three palette candidates, a section plan, missing facts, saved taste rules, and anti-slop guardrails. Approved taste rules in DATA_DIR are applied automatically for global scope plus the brief’s industry. Contrast is WCAG AA. When the user did not supply a reference, pass 1–2 real public sites in this industry as reference_urls so the palette and type are blended from them. Optional reference_tokens (from extract_inspiration) nudge color and rhythm without cloning the site.',
       inputSchema: {
         brief: z.string().max(400).optional().describe('What the site is, such as "neighborhood coffee roaster"'),
         layout: z
@@ -182,23 +190,168 @@ export function createMcpServer(deps: ServerDeps): McpServer {
             density: z.enum(['airy', 'balanced', 'compact']).optional(),
           })
           .optional()
-          .describe('Optional vibe tokens from extract_inspiration'),
+          .describe('Optional vibe tokens from extract_inspiration. Explicit tokens win over reference_urls.'),
+        reference_urls: z
+          .array(z.string().max(2000))
+          .max(3)
+          .optional()
+          .describe(
+            'Up to 3 public http(s) URLs. When the user did not name a reference, pass 1–2 real sites in this industry. Each is read with extract_inspiration. A URL that fails is skipped.',
+          ),
+        seed: z
+          .string()
+          .max(80)
+          .optional()
+          .describe('Optional extra seed. Use it when you want a different palette or font draw than the last one.'),
       },
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: true, openWorldHint: true },
     },
     async (args) =>
       guard(async () =>
         jsonResult(
-          createDesignSystem({
+          await createDesignSystem({
             brief: args.brief,
             layout: args.layout,
             typography: args.typography,
             colorTemperature: args.color_temperature,
             shortcut: args.shortcut,
             referenceTokens: args.reference_tokens,
+            referenceUrls: args.reference_urls,
+            seed: args.seed,
+            dataDir: deps.dataDir,
           }),
         ),
       ),
+  );
+
+  server.registerTool(
+    'record_taste_feedback',
+    {
+      title: 'Record taste feedback',
+      description:
+        'Save one reusable design rule to the taste profile after the user reacts to a page. sentiment is like or dislike. proposedRule is a concrete design move, not a vibe and not a one-off content edit. Vague notes are rejected. A rule that repeats a saved one is reinforced. A direct contradiction returns status "conflict" and conflictingRuleId; pass replaceRuleId only after the user confirms the replacement.',
+      inputSchema: {
+        sentiment: z.enum(['like', 'dislike']).describe('Whether the user wants this practice repeated or stopped'),
+        element: z.enum(TASTE_ELEMENTS).describe('hero, typography, color, spacing, navigation, imagery, pacing, copy, layout, or general'),
+        proposedRule: z
+          .string()
+          .min(1)
+          .max(400)
+          .describe('Actionable design rule, such as "Keep the hero left-aligned with a rust accent."'),
+        reason: z.string().min(1).max(600).describe('Why the user liked or disliked it'),
+        scope: z
+          .string()
+          .min(1)
+          .max(80)
+          .describe('global, or an industry such as construction, saas, or b2b-consulting'),
+        sourceSite: z.string().max(300).optional().describe('Optional URL or name of the page that prompted the note'),
+        replaceRuleId: z
+          .string()
+          .max(40)
+          .optional()
+          .describe('Set this to the conflictingRuleId from a previous conflict response to replace that rule'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    },
+    async (args) =>
+      guard(async () =>
+        jsonResult(
+          await recordTasteFeedback({
+            sentiment: args.sentiment,
+            element: args.element,
+            proposedRule: args.proposedRule,
+            reason: args.reason,
+            scope: args.scope,
+            sourceSite: args.sourceSite,
+            replaceRuleId: args.replaceRuleId,
+            dataDir: deps.dataDir,
+          }),
+        ),
+      ),
+  );
+
+  server.registerTool(
+    'get_taste_profile',
+    {
+      title: 'Get taste profile',
+      description:
+        'Return approved taste rules, sorted by weight and recency. Filter with industry (that industry plus global), scope (exact), or element. Pass removeRuleId to delete one rule when taste shifts.',
+      inputSchema: {
+        industry: z.string().max(80).optional().describe('Industry id or alias. Returns that industry plus global rules.'),
+        scope: z.string().max(80).optional().describe('Exact scope, such as global or construction. Overrides industry.'),
+        element: z.enum(TASTE_ELEMENTS).optional().describe('Only rules for this element'),
+        removeRuleId: z.string().max(40).optional().describe('Delete this rule id, then return the profile'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    },
+    async (args) =>
+      guard(async () =>
+        jsonResult(
+          await getTasteProfile({
+            dataDir: deps.dataDir,
+            industry: args.industry,
+            scope: args.scope,
+            element: args.element,
+            removeRuleId: args.removeRuleId,
+          }),
+        ),
+      ),
+  );
+
+  server.registerTool(
+    'collect_brief',
+    {
+      title: 'Collect brief facts',
+      description:
+        'Given an industry or a free-text brief, return the real-world facts to collect before designing. Required facts should be asked for or left out. Do not invent them.',
+      inputSchema: {
+        industry: z
+          .string()
+          .min(1)
+          .max(400)
+          .describe('Industry id or a free-text brief, such as "construction" or "residential roofing in Boise"'),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ industry }) => jsonResult(collectBrief(industry)),
+  );
+
+  server.registerTool(
+    'get_domain_conventions',
+    {
+      title: 'Get domain conventions',
+      description:
+        'Hand-curated visual vocabulary, section types, proof, photography, and type/palette cues for a vertical. Fuzzy aliases are matched. Unknown industries get a general pack.',
+      inputSchema: {
+        industry: z
+          .string()
+          .min(1)
+          .max(400)
+          .describe('Industry id or alias, such as construction, saas, "roofing contractor", or healthcare'),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ industry }) => jsonResult(getDomainConventions(industry)),
+  );
+
+  server.registerTool(
+    'plan_sections',
+    {
+      title: 'Plan sections',
+      description:
+        'Plan a page’s sections so the structure varies: no more than two consecutive sections with the same pattern, at least one full-width visual or feature band, and at least one concrete data or proof section. create_design_system also returns a plan.',
+      inputSchema: {
+        brief: z.string().max(400).optional().describe('What the site is'),
+        industry: z.string().max(200).optional().describe('Industry id or alias, if you already know it'),
+        layout: z
+          .enum(LAYOUTS)
+          .optional()
+          .describe('editorial, asymmetric-split, dense-tool, single-column-showcase, or directory-grid'),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async (args) =>
+      jsonResult(planSections({ brief: args.brief, industry: args.industry, layout: args.layout })),
   );
 
   server.registerTool(
@@ -230,7 +383,7 @@ export function createMcpServer(deps: ServerDeps): McpServer {
     {
       title: 'Audit page',
       description:
-        'Audit HTML for AI-slop tells and measurable design principles. Checks filler copy, gradient/glow/glass/emoji-card slop, broken images, default fonts, WCAG contrast, overflow at 390 and 1440, body line length, H1-to-body ratio, font-family count, and 44px touch targets. Pass exactly one of html, previewId, or url.',
+        'Audit HTML for AI-slop tells and measurable design principles. Checks filler copy, placeholder and unbacked claims, AI cadence, repeated section structures, gradient/glow/glass/emoji-card slop, broken images, default fonts, WCAG contrast, overflow at 390 and 1440, body line length, H1-to-body ratio, font-family count, and 44px touch targets. The response includes activeTasteRules and tasteChecks from the saved taste profile so you can verify the page against them. Pass exactly one of html, previewId, or url.',
       inputSchema: {
         html: z.string().optional().describe('Full HTML document or fragment to audit'),
         previewId: z.string().optional().describe('Id returned by publish_preview'),
@@ -277,7 +430,7 @@ export function createMcpServer(deps: ServerDeps): McpServer {
           url: urls.preview(id),
           title: args.title ?? null,
           themeId: assembled.theme?.id ?? null,
-          audit: auditPayload(audit),
+          audit: await auditPayload(deps, audit),
         });
       }),
   );
@@ -287,7 +440,7 @@ export function createMcpServer(deps: ServerDeps): McpServer {
     {
       title: 'Screenshot page',
       description:
-        'Capture desktop 1440×900 and mobile 390×844 screenshots, above the fold and full page. Returns saved URLs and inline PNGs. Pass exactly one of html, previewId, or url.',
+        'Capture desktop 1440×900 and mobile 390×844 screenshots, above the fold and full page. Returns saved URLs, inline PNGs, and a critiqueRubric for the vision model: would an agency designer spot this as a template? Pass exactly one of html, previewId, or url.',
       inputSchema: {
         html: z.string().optional().describe('Full HTML document or fragment'),
         previewId: z.string().optional().describe('Id returned by publish_preview'),
@@ -310,6 +463,7 @@ export function createMcpServer(deps: ServerDeps): McpServer {
               width: image.width,
               height: image.height,
             })),
+            critiqueRubric: shots.critiqueRubric,
           },
           shots.images.map((image) => ({ label: image.label, base64: image.base64 })),
         );
@@ -396,6 +550,28 @@ export function createMcpServer(deps: ServerDeps): McpServer {
     }),
   );
 
+  server.registerResource(
+    'taste-profile',
+    'webdesign://taste',
+    {
+      title: 'Taste profile',
+      description: 'Approved taste rules saved from record_taste_feedback. Global rules and industry rules, sorted by weight.',
+      mimeType: 'application/json',
+    },
+    async (uri) => {
+      const profile = await getTasteProfile({ dataDir: deps.dataDir });
+      return {
+        contents: [
+          {
+            uri: uri.toString(),
+            mimeType: 'application/json',
+            text: JSON.stringify(profile, null, 2),
+          },
+        ],
+      };
+    },
+  );
+
   server.registerPrompt(
     'design-a-page',
     {
@@ -436,12 +612,14 @@ function designPrompt(brief: string, themeId?: string): string {
     '',
     'Workflow:',
     '1. Call get_design_principles with topic "all".',
-    '2. Call create_design_system. If you have a reference URL, call extract_inspiration first and pass reference_tokens. Do not clone that site.',
-    '3. Write a full HTML document with a doctype, viewport, and title, using the returned :root tokens.',
-    '4. Call publish_preview.',
-    '5. Fix every high audit finding and publish again until the verdict is "ship".',
-    '6. Call screenshot_page and look at the desktop and mobile images.',
-    '7. Call record_walkthrough if the page scrolls or has something to open.',
+    '2. Call collect_brief and get_domain_conventions. Ask for missing facts. Do not invent a license, a year, a project, or a quote.',
+    '3. Call get_taste_profile. Follow those rules. If the user reacts to a page, call record_taste_feedback with a concrete design rule, not a vibe and not a one-off wording change.',
+    '4. Call create_design_system. If the user did not give a reference, pass 1–2 real public URLs in this industry as reference_urls. Do not clone those sites.',
+    '5. Write a full HTML document with a doctype, viewport, and title, using the returned :root tokens, the section plan, and tasteRules.',
+    '6. Call publish_preview. Read tasteChecks as well as the score.',
+    '7. Fix every high audit finding and publish again until the verdict is "ship".',
+    '8. Call screenshot_page, look at the desktop and mobile images, and answer the critiqueRubric.',
+    '9. Call record_walkthrough if the page scrolls or has something to open.',
     '',
     'Rules:',
     rules,
@@ -450,23 +628,34 @@ function designPrompt(brief: string, themeId?: string): string {
   ].join('\n');
 }
 
-function auditPayload(audit: AuditReport) {
+async function auditPayload(deps: ServerDeps, audit: AuditReport) {
+  const profile = await getTasteProfile({ dataDir: deps.dataDir });
+  const tasteChecks = tasteCheckLines(profile.rules);
   return {
     score: audit.score,
     verdict: audit.verdict,
     summary: audit.summary,
     findings: audit.findings,
     measures: audit.measures,
+    activeTasteRules: tasteChecks.map((check) => ({
+      id: check.id,
+      scope: check.scope,
+      element: check.element,
+      sentiment: check.sentiment,
+      rule: check.rule,
+      weight: check.weight,
+    })),
+    tasteChecks,
   };
 }
 
 async function auditFromArgs(
   deps: ServerDeps,
   args: { html?: string; previewId?: string; url?: string },
-): Promise<ReturnType<typeof auditPayload>> {
+): Promise<Awaited<ReturnType<typeof auditPayload>>> {
   const target = await resolveAuditTarget(deps, args);
   const audit = await auditTarget(target);
-  return auditPayload(audit);
+  return auditPayload(deps, audit);
 }
 
 async function resolveAuditTarget(
