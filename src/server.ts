@@ -157,7 +157,7 @@ export function createMcpServer(deps: ServerDeps): McpServer {
     {
       title: 'Create design system',
       description:
-        'Build a fresh token set from a brief and three axes: layout, typography, and color_temperature. Optional shortcut (a theme id) seeds omitted axes. Returns :root CSS, a Google font pairing, three palette candidates, a section plan, missing facts, saved taste rules, and anti-slop guardrails. Approved taste rules in DATA_DIR are applied automatically for global scope plus the brief’s industry. Contrast is WCAG AA. When the user did not supply a reference, pass 1–2 real public sites in this industry as reference_urls so the palette and type are blended from them. Optional reference_tokens (from extract_inspiration) nudge color and rhythm without cloning the site.',
+        'Build a fresh token set from a brief and three axes: layout, typography, and color_temperature. The posture is open-canvas editorial: a box budget of two visible cards (a form does not count), a client-specific hero, confident type without stray kickers, and taste likes treated as optional motifs. Optional shortcut (a theme id) seeds omitted axes. Returns :root CSS, a Google font pairing, three palette candidates, a section plan, missing facts, saved taste rules, and anti-slop guardrails. Approved taste rules in DATA_DIR are applied automatically for global scope plus the brief’s industry. Contrast is WCAG AA. When the user did not supply a reference, pass 1–2 real public sites in this industry as reference_urls so the palette and type are blended from them. Optional reference_tokens (from extract_inspiration) nudge color and rhythm without cloning the site.',
       inputSchema: {
         brief: z.string().max(400).optional().describe('What the site is, such as "neighborhood coffee roaster"'),
         layout: z
@@ -339,7 +339,7 @@ export function createMcpServer(deps: ServerDeps): McpServer {
     {
       title: 'Plan sections',
       description:
-        'Plan a page’s sections so the structure varies: no more than two consecutive sections with the same pattern, at least one full-width visual or feature band, and at least one concrete data or proof section. create_design_system also returns a plan.',
+        'Plan an open-canvas page: varied section rhythm, one full-width band, one proof section, and a hero composition chosen for this client (full-bleed atmospheric, asymmetric open canvas, multi-frame, or typographic poster). Includes a strict box budget and treats taste likes as optional motifs. create_design_system also returns a plan.',
       inputSchema: {
         brief: z.string().max(400).optional().describe('What the site is'),
         industry: z.string().max(200).optional().describe('Industry id or alias, if you already know it'),
@@ -383,7 +383,7 @@ export function createMcpServer(deps: ServerDeps): McpServer {
     {
       title: 'Audit page',
       description:
-        'Audit HTML for AI-slop tells and measurable design principles. Checks filler copy, placeholder and unbacked claims, AI cadence, repeated section structures, gradient/glow/glass/emoji-card slop, broken images, default fonts, WCAG contrast, overflow at 390 and 1440, body line length, H1-to-body ratio, font-family count, and 44px touch targets. The response includes activeTasteRules and tasteChecks from the saved taste profile so you can verify the page against them. Pass exactly one of html, previewId, or url.',
+        'Audit HTML for AI-slop tells and measurable design principles. Checks filler copy, placeholder and unbacked claims, AI cadence, repeated section structures, gradient/glow/glass/emoji-card slop, bordered or filled card density against a box budget of two, stray uppercase eyebrows and numbered kickers (01 /), broken images, default fonts, WCAG contrast, overflow at 390 and 1440, body line length, H1-to-body ratio, font-family count, and 44px touch targets. A boxy or label-cluttered page cannot score 100. The response includes activeTasteRules and tasteChecks. Likes are optional motifs, not extra score requirements. Pass exactly one of html, previewId, or url.',
       inputSchema: {
         html: z.string().optional().describe('Full HTML document or fragment to audit'),
         previewId: z.string().optional().describe('Id returned by publish_preview'),
@@ -613,9 +613,9 @@ function designPrompt(brief: string, themeId?: string): string {
     'Workflow:',
     '1. Call get_design_principles with topic "all".',
     '2. Call collect_brief and get_domain_conventions. Ask for missing facts. Do not invent a license, a year, a project, or a quote.',
-    '3. Call get_taste_profile. Follow those rules. If the user reacts to a page, call record_taste_feedback with a concrete design rule, not a vibe and not a one-off wording change.',
-    '4. Call create_design_system. If the user did not give a reference, pass 1–2 real public URLs in this industry as reference_urls. Do not clone those sites.',
-    '5. Write a full HTML document with a doctype, viewport, and title, using the returned :root tokens, the section plan, and tasteRules.',
+    '3. Call get_taste_profile. Obey dislikes. Treat likes as optional motifs: use at most one that fits this client, and do not stamp every like onto the page. If the user reacts to a page, call record_taste_feedback with a concrete design rule, not a vibe and not a one-off wording change.',
+    '4. Call create_design_system. If the user did not give a reference, pass 1–2 real public URLs in this industry as reference_urls. Do not clone those sites. Read posture and sectionPlan.hero. Rotate the hero for the next client.',
+    '5. Write a full HTML document with a doctype, viewport, and title, using the returned :root tokens and the section plan. Open canvas: whitespace, type, and hairline rules. Do not wrap every block in a card. Do not add eyebrow kickers or 01 / prefixes.',
     '6. Call publish_preview. Read tasteChecks as well as the score.',
     '7. Fix every high audit finding and publish again until the verdict is "ship".',
     '8. Call screenshot_page, look at the desktop and mobile images, and answer the critiqueRubric.',
@@ -624,7 +624,7 @@ function designPrompt(brief: string, themeId?: string): string {
     'Rules:',
     rules,
     '',
-    'Do not use purple-to-cyan gradients, glass panels, neon glow, emoji feature cards, invented testimonials, or filler phrases (delve, elevate, unleash, seamlessly, game-changer, revolutionize, unlock the power, cutting-edge, supercharge). Be specific.',
+    'Do not use purple-to-cyan gradients, glass panels, neon glow, emoji feature cards, bordered cards around every stat or project, tiny uppercase eyebrows, numbered kickers, invented testimonials, or filler phrases (delve, elevate, unleash, seamlessly, game-changer, revolutionize, unlock the power, cutting-edge, supercharge). Be specific. Vary the hero.',
   ].join('\n');
 }
 

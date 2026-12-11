@@ -28,6 +28,9 @@ export const CRITIQUE_RUBRIC: CritiqueRubric = {
   lookFor: [
     'A hero headline that still works if you swap in a competitor’s name.',
     'Three sections in a row with the same columns, cards, or label-and-blurb skeleton.',
+    'Stats, features, prices, or projects sitting in bordered or filled cards instead of on the open canvas.',
+    'Tiny uppercase eyebrows, 01 / kickers, or corner tags cluttering headlines and photographs.',
+    'The same full-bleed hero or the same card grid that would fit a different client.',
     'Default type, a large radius on every box, or a purple, cyan, or pink accent.',
   ],
 };

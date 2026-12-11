@@ -20,13 +20,14 @@
       "fake-testimonial",
       "filler-headline",
       "generic-headline",
+      "box-budget",
       "em-dash"
     ]
   },
   "clean": {
     "score": 100,
     "verdict": "ship",
-    "summary": "Score 100/100, ship. Line length, type ratio, fonts, contrast, and touch targets are in range, and the slop checks are clean.",
+    "summary": "Score 100/100, ship. Line length, type ratio, fonts, contrast, and touch targets are in range. The box budget, micro-labels, and the other slop checks are clean.",
     "findings": [],
     "measures": {
       "bodyLineLengthCh": 66,
@@ -54,7 +55,13 @@
         "grid2:h2+list",
         "grid2:h2+data"
       ],
-      "repeatedSectionStructure": null
+      "repeatedSectionStructure": null,
+      "boxedCount": 0,
+      "boxBudget": 2,
+      "cardGroups": 0,
+      "microLabelCount": 1,
+      "microLabelBudget": 2,
+      "numberedKickers": 0
     }
   }
 }

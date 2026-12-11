@@ -33,6 +33,7 @@ const PACKS: Pack[] = [
       'Job-site photographs with real addresses, not stock hard hats.',
       'A single material color: rust, clay, timber, or galvanized steel. Flat, not a gradient.',
       'Hairline rules and a spec table. The page should feel like a bid, not a startup.',
+      'Open canvas. Project facts sit in a ruled list. A full-bleed photo of a real building is allowed when the frame earns it. Do not put each job in a bordered card.',
       'Condensed display type for the company name. Body text in a plain grotesque.',
     ],
     sectionTypes: ['Service area and license', 'Named projects', 'How a job starts', 'Crew and contact'],
@@ -102,6 +103,7 @@ const PACKS: Pack[] = [
       'The address and the hours above the fold, with one way to reserve or visit.',
       'A menu or a short list of what is actually served. Prices if you have them.',
       'Editorial column, hairline rules, no card grid of dishes with emoji.',
+      'The hero is the name and one fact, or one photograph of the room when it earns the frame. Do not box every dish or float a corner tag on the photo.',
     ],
     sectionTypes: ['The room', 'What you eat or stay for', 'Hours and price', 'How to book'],
     proof: [
@@ -232,6 +234,7 @@ const PACKS: Pack[] = [
       'The work, large, with a one-line caption: client, year, what you did.',
       'Almost no chrome. A name, a short paragraph, an index of projects.',
       'Do not decorate the work with cards, shadows, and a gradient frame.',
+      'Compose several frames as an unequal diptych or triptych when the work is a set. One full-bleed is for a single photograph that can hold the page.',
     ],
     sectionTypes: ['Selected work', 'One project in depth', 'Capabilities', 'Contact'],
     proof: [
@@ -253,6 +256,7 @@ const GENERAL: Omit<Pack, 'aliases'> = {
     'One column, one accent, two families at most.',
     'The first screen names the thing, the place or the price, and one action.',
     'Sections change structure. A page of identical cards reads as a template.',
+    'Open canvas by default. One form or one featured block may be a box. Vary the hero: full-bleed when the photo earns it, otherwise asymmetric, multi-frame, or a typographic poster.',
   ],
   sectionTypes: ['What it is', 'Proof', 'The offer', 'Contact'],
   proof: [

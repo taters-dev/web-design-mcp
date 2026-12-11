@@ -7,12 +7,16 @@ import { auditCopy } from '../src/copy.js';
 import { createDesignSystem } from '../src/design-system.js';
 import { collectBrief, missingFacts } from '../src/facts.js';
 import { FONT_PAIRS } from '../src/fonts.js';
+import { guidelinesMarkdown } from '../src/guidelines.js';
 import { getDomainConventions } from '../src/conventions.js';
 import { buildFfmpegArgs } from '../src/media.js';
 import { fitTextColor, generatePaletteCandidates, palettesTooClose } from '../src/palette.js';
+import { principlesFor, principlesMarkdown } from '../src/principles.js';
 import { enforceSectionVariety, planSections, sectionPlanHolds, type PlannedSection } from '../src/sections.js';
-import { repeatedStructure } from '../src/audit.js';
-import { getTasteProfile, recordTasteFeedback } from '../src/taste.js';
+import { auditTarget, reportFromMetrics, repeatedStructure, type AuditReport } from '../src/audit.js';
+import type { DomMetrics } from '../src/audit-dom.js';
+import { closeBrowser } from '../src/browser.js';
+import { getTasteProfile, recordTasteFeedback, tasteCheckLines, type TasteRule } from '../src/taste.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let failed = 0;
@@ -199,6 +203,14 @@ async function main(): Promise<void> {
   const repairedPlan = sectionPlanHolds({
     kind: 'section-plan',
     layout: 'editorial',
+    canvas: 'open-canvas',
+    boxBudget: 'One form or one featured block.',
+    hero: {
+      composition: 'asymmetric-open-canvas',
+      summary: 'Open paper.',
+      when: 'The words do the work.',
+      alternates: ['full-bleed-atmospheric', 'multi-frame', 'typographic-poster'],
+    },
     industry: { id: 'general', label: 'General', fallback: true },
     sections: repaired,
     rules: [],
@@ -387,8 +399,8 @@ async function main(): Promise<void> {
       'create_design_system does not inject an unrelated industry rule',
     );
     check(
-      system.guardrails.some((line) => line.includes('job site')),
-      'taste rules are copied into guardrails',
+      system.guardrails.some((line) => line.includes('optional motif') && line.includes('job site')),
+      'a like is copied into guardrails as an optional motif',
     );
   } finally {
     await rm(tasteDir, { recursive: true, force: true });
@@ -432,11 +444,303 @@ async function main(): Promise<void> {
     await rm(biasDir, { recursive: true, force: true });
   }
 
+  const photoPlan = planSections({ brief: 'wedding photographer in Austin', industry: 'photographer' });
+  const builderPlan = planSections({ brief: 'custom home builder in the hill country', industry: 'construction' });
+  const foodPlan = planSections({ brief: 'Filipino restaurant in Seattle', industry: 'restaurant' });
+  check(photoPlan.canvas === 'open-canvas' && builderPlan.canvas === 'open-canvas', 'section plans default to an open canvas');
+  check(photoPlan.hero.composition === 'multi-frame', `a photographer gets a multi-frame hero (${photoPlan.hero.composition})`);
+  check(
+    builderPlan.hero.composition === 'full-bleed-atmospheric',
+    `a home builder gets a full-bleed hero when the building earns it (${builderPlan.hero.composition})`,
+  );
+  check(foodPlan.hero.composition === 'typographic-poster', `a restaurant gets a typographic hero (${foodPlan.hero.composition})`);
+  check(
+    new Set([photoPlan.hero.composition, builderPlan.hero.composition, foodPlan.hero.composition]).size === 3,
+    'those three clients do not share one hero',
+  );
+  check(photoPlan.hero.alternates.length === 3 && !photoPlan.hero.alternates.includes(photoPlan.hero.composition), 'hero alternates are the other compositions');
+  check(photoPlan.rules.some((rule) => /box budget/i.test(rule)), 'section rules state the box budget');
+  check(photoPlan.rules.some((rule) => /optional motif/i.test(rule)), 'section rules treat taste likes as optional motifs');
+  check(photoPlan.rules.some((rule) => /01 \/ 02/i.test(rule)), 'section rules reject numbered kickers');
+  check(!photoPlan.sections[0]?.summary.toLowerCase().includes('eyebrow'), 'the hero summary does not ask for an eyebrow');
+  check(/stat cards/i.test(photoPlan.sections.find((section) => section.pattern === 'data-proof')?.summary ?? ''), 'proof stays off stat cards');
+  const editorialPlan = planSections({ layout: 'editorial', brief: 'a small law practice', industry: 'legal' });
+  check(editorialPlan.hero.composition === 'asymmetric-open-canvas', `editorial default hero is open canvas (${editorialPlan.hero.composition})`);
+
+  const openCanvasPrinciple = principlesFor('layout').find((principle) => principle.id === 'open-canvas');
+  const microPrinciple = principlesFor('typography').find((principle) => principle.id === 'micro-labels');
+  const heroPrinciple = principlesFor('layout').find((principle) => principle.id === 'hero-variance');
+  const tastePrinciple = principlesFor('layout').find((principle) => principle.id === 'taste-motifs');
+  check(Boolean(openCanvasPrinciple?.audit?.includes('audit_page') && openCanvasPrinciple.rule.toLowerCase().includes('open canvas')), 'principles include the open-canvas box budget');
+  check(Boolean(microPrinciple?.audit?.includes('audit_page')), 'principles include the micro-label audit');
+  check(Boolean(heroPrinciple && /full-bleed/i.test(heroPrinciple.rule) && /triptych|diptych/i.test(heroPrinciple.rule)), 'principles vary the hero');
+  check(Boolean(tastePrinciple && /optional motif/i.test(tastePrinciple.rule)), 'principles treat likes as optional motifs');
+  const principleText = principlesMarkdown('all');
+  check(principleText.includes('open-canvas editorial') && principleText.includes('Open canvas, strict box budget'), 'principle markdown states the open-canvas posture');
+  const guidelines = guidelinesMarkdown();
+  check(guidelines.includes('box budget') && guidelines.includes('01 /'), 'guidelines name cards and numbered kickers as slop');
+
+  const postureDir = await tempDir();
+  try {
+    const restaurant = await createDesignSystem({
+      brief: 'Filipino restaurant in Seattle',
+      layout: 'editorial',
+      typography: 'editorial-serif',
+      colorTemperature: 'warm',
+      dataDir: postureDir,
+      seed: 'adobo',
+      nonce: 2,
+    });
+    check(restaurant.posture.canvas === 'open-canvas', 'design system posture is open canvas');
+    check(restaurant.posture.heroComposition === 'typographic-poster', `restaurant design system hero is typographic (${restaurant.posture.heroComposition})`);
+    check(restaurant.posture.heroAlternates.length === 3, 'design system lists the other hero compositions');
+    check(/optional motif/i.test(restaurant.posture.taste), 'design system calls likes optional motifs');
+    check(
+      restaurant.guardrails.some((line) => /open canvas/i.test(line) && /box budget/i.test(line)),
+      'guardrails include the box budget',
+    );
+    check(
+      restaurant.guardrails.some((line) => /optional motif/i.test(line)),
+      'guardrails tell the model not to stamp every like',
+    );
+    check(!restaurant.layout.cadence.some((step) => /eyebrow/i.test(step)), 'editorial cadence does not start with an eyebrow');
+    check(/open canvas/i.test(restaurant.layout.notes), 'editorial notes stay on the open canvas');
+  } finally {
+    await rm(postureDir, { recursive: true, force: true });
+  }
+
+  const liked: TasteRule = {
+    id: 'taste_like',
+    sentiment: 'like',
+    element: 'hero',
+    proposedRule: 'Use a full-bleed photograph when the room earns the frame.',
+    reason: 'The room is the subject.',
+    scope: 'hospitality',
+    sourceSite: null,
+    weight: 1,
+    reinforcements: 0,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    lastConfirmedAt: '2026-01-01T00:00:00.000Z',
+  };
+  const likeCheck = tasteCheckLines([liked])[0];
+  check(Boolean(likeCheck?.verify.startsWith('Optional motif')), 'audit taste checks do not require every like');
+
+  const cleanMetrics = baselineMetrics();
+  const perfect = reportFromMetrics(cleanMetrics, cleanMetrics);
+  check(perfect.score === 100 && perfect.verdict === 'ship' && perfect.findings.length === 0, 'a page inside the box and label budgets scores 100');
+  const withinBudget = reportFromMetrics(
+    baselineMetrics({
+      boxiness: { boxedCount: 2, cardGroups: 0, samples: ['A form', 'One note'] },
+      microLabels: { count: 2, numberedCount: 0, samples: ['Belmont', 'One caption'] },
+    }),
+    baselineMetrics(),
+  );
+  check(withinBudget.score === 100 && !withinBudget.findings.some((finding) => finding.id === 'box-budget' || finding.id === 'micro-labels'), 'two cards and two labels stay inside the budget');
+  const boxyScore = reportFromMetrics(
+    baselineMetrics({ boxiness: { boxedCount: 4, cardGroups: 1, samples: ['Projects', 'Pricing', 'Stats'] } }),
+    baselineMetrics(),
+  );
+  check(
+    boxyScore.score === 93 && boxyScore.verdict === 'ship' && boxyScore.findings.some((finding) => finding.id === 'box-budget' && finding.severity === 'medium'),
+    `four cards cost 7 points and cannot score 100 (${boxyScore.score})`,
+  );
+  check(
+    Boolean(boxyScore.findings.find((finding) => finding.id === 'box-budget')?.fix.includes('open canvas') && boxyScore.findings.find((finding) => finding.id === 'box-budget')?.fix.includes('1px')),
+    'the box finding tells you to use whitespace or a hairline',
+  );
+  const crowded = reportFromMetrics(
+    baselineMetrics({ boxiness: { boxedCount: 8, cardGroups: 2, samples: ['Stats', 'Features', 'Pricing', 'Projects'] } }),
+    baselineMetrics(),
+  );
+  check(crowded.score === 88 && crowded.verdict === 'revise', `eight cards are a high finding and do not ship (${crowded.score} ${crowded.verdict})`);
+  const cluttered = reportFromMetrics(
+    baselineMetrics({ microLabels: { count: 4, numberedCount: 3, samples: ['01 / Work', '02 / Kitchen', '03 / Visit'] } }),
+    baselineMetrics(),
+  );
+  check(
+    cluttered.score === 93 && cluttered.findings.some((finding) => finding.id === 'micro-labels' && finding.severity === 'medium'),
+    `four micro-labels cost 7 points (${cluttered.score})`,
+  );
+  const numbered = reportFromMetrics(
+    baselineMetrics({ microLabels: { count: 4, numberedCount: 4, samples: ['01 / A', '02 / B', '03 / C', '04 / D'] } }),
+    baselineMetrics(),
+  );
+  check(numbered.score === 88 && numbered.verdict === 'revise', `four numbered kickers are a high finding (${numbered.score} ${numbered.verdict})`);
+  const both = reportFromMetrics(
+    baselineMetrics({
+      boxiness: { boxedCount: 4, cardGroups: 1, samples: ['Pricing'] },
+      microLabels: { count: 4, numberedCount: 0, samples: ['Selected', 'Materials', 'Visit', 'Hours'] },
+    }),
+    baselineMetrics(),
+  );
+  check(both.score === 86 && both.verdict === 'ship', `cards and labels together still cannot score 100 (${both.score})`);
+
+  try {
+    const cleanHtml = await readFile(path.join(root, 'samples/clean.html'), 'utf8');
+    const cleanAudit = await auditTarget({ kind: 'html', html: cleanHtml });
+    check(
+      cleanAudit.score >= 85 && cleanAudit.verdict === 'ship' && cleanAudit.findings.every((finding) => finding.severity !== 'high'),
+      `clean sample still ships (${describeAudit(cleanAudit)})`,
+    );
+    check(
+      !cleanAudit.findings.some((finding) => finding.id === 'box-budget' || finding.id === 'micro-labels'),
+      `clean sample stays inside the box and label budgets (${describeAudit(cleanAudit)})`,
+    );
+
+    const openAudit = await auditTarget({ kind: 'html', html: openCanvasHtml() });
+    check(openAudit.score === 100 && openAudit.verdict === 'ship', `open-canvas fixture scores 100 (${describeAudit(openAudit)})`);
+    check(openAudit.measures.boxedCount <= 2, `open-canvas fixture has at most two boxes (${openAudit.measures.boxedCount}: ${openAudit.findings.map((finding) => finding.evidence).join(' / ')})`);
+    check(openAudit.measures.microLabelCount <= 2, `open-canvas fixture has at most two micro-labels (${openAudit.measures.microLabelCount})`);
+    check(
+      !openAudit.findings.some((finding) => finding.id === 'box-budget' || finding.id === 'micro-labels'),
+      'open-canvas fixture does not trip boxiness or micro-labels',
+    );
+
+    const boxyAudit = await auditTarget({ kind: 'html', html: boxyHtml() });
+    check(
+      boxyAudit.findings.some((finding) => finding.id === 'box-budget'),
+      `boxy fixture trips the box budget (${describeAudit(boxyAudit)})`,
+    );
+    check(
+      boxyAudit.findings.some((finding) => finding.id === 'micro-labels'),
+      `boxy fixture trips micro-labels (${describeAudit(boxyAudit)})`,
+    );
+    check(boxyAudit.score < 100, `boxy fixture cannot score 100 (got ${boxyAudit.score})`);
+    check(boxyAudit.measures.boxedCount >= 4, `boxy fixture counts the cards (${boxyAudit.measures.boxedCount})`);
+    check(boxyAudit.measures.numberedKickers >= 4, `boxy fixture counts numbered kickers (${boxyAudit.measures.numberedKickers})`);
+    const boxFix = boxyAudit.findings.find((finding) => finding.id === 'box-budget');
+    check(Boolean(boxFix?.fix.includes('open canvas') && boxFix.fix.includes('1px')), 'rendered box finding names the open-canvas fix');
+  } finally {
+    await closeBrowser();
+  }
+
   if (failed > 0) {
     console.error(`\n${failed} check(s) failed`);
     process.exit(1);
   }
   console.log('\nall unit checks passed');
+}
+
+function describeAudit(audit: AuditReport): string {
+  const findings = audit.findings.map((finding) => `${finding.severity}:${finding.id}`).join(', ') || 'none';
+  return `${audit.score} ${audit.verdict} [${findings}] boxes=${audit.measures.boxedCount} labels=${audit.measures.microLabelCount}`;
+}
+
+function baselineMetrics(partial: Partial<DomMetrics> = {}): DomMetrics {
+  return {
+    text: 'Ridge House\nA four-bedroom cedar house in Dripping Springs, finished in 2019. The porch faces west.',
+    h1Text: 'Ridge House',
+    h1FontSize: 64,
+    bodyFontSize: 18,
+    lineLengthCh: 60,
+    lineLengthSample: 'A four-bedroom cedar house',
+    fontFamilies: ['Georgia', 'Verdana'],
+    bodyFontFamily: 'Verdana',
+    bodyFontIsDefault: false,
+    overflow: false,
+    scrollWidth: 1440,
+    clientWidth: 1440,
+    contrastFailures: [],
+    touchFailures: [],
+    minTouchTarget: { width: 48, height: 44, label: 'Write' },
+    gradientSlop: false,
+    glowSlop: false,
+    glassSlop: false,
+    emojiGrid: false,
+    brokenImages: [],
+    sectionFingerprints: ['stack:h1+prose', 'grid2:h2+prose'],
+    boxiness: { boxedCount: 0, cardGroups: 0, samples: [] },
+    microLabels: { count: 0, numberedCount: 0, samples: [] },
+    ...partial,
+  };
+}
+
+function openCanvasHtml(): string {
+  return fixtureHtml(
+    `
+    header a { text-decoration: none; }
+    .split { display: grid; grid-template-columns: 12rem minmax(0, 60ch); gap: 24px; margin-top: 64px; }
+    .rows { list-style: none; padding: 0; margin: 48px 0 0; max-width: 60ch; }
+    .rows li { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: 16px; border-top: 1px solid #ddd4c4; padding: 16px 0; }
+    .note { border: 1px solid #ddd4c4; padding: 24px; max-width: 40rem; margin-top: 48px; }
+    form { border: 1px solid #8a8175; padding: 24px; max-width: 28rem; margin-top: 48px; }
+    label { display: block; margin-bottom: 8px; }
+    input { display: block; width: 100%; background: #fff; color: #1e1a16; border: 1px solid #8a8175; padding: 8px 12px; }
+    @media (max-width: 720px) {
+      .split, .rows li { grid-template-columns: minmax(0, 1fr); }
+    }
+    `,
+    `
+    <header><a href="#write">Write</a></header>
+    <section>
+      <h1>Ridge House</h1>
+      <p>A four-bedroom cedar house in Dripping Springs, finished in 2019. The porch is 12 feet deep and faces west.</p>
+      <p><a href="#write">Ask about the porch</a></p>
+    </section>
+    <section class="split">
+      <h2>The slab</h2>
+      <p>Poured in May. The crew was six people from the shop on Mercer Street.</p>
+    </section>
+    <section>
+      <ul class="rows">
+        <li><span>City</span><span>Dripping Springs, Texas</span></li>
+        <li><span>Year</span><span>2019, before the porch was widened</span></li>
+        <li><span>Wood</span><span>Cedar from the local mill</span></li>
+      </ul>
+    </section>
+    <aside class="note"><p>One room holds the evening. The porch stays open.</p></aside>
+    <form id="write">
+      <label for="mail">Email</label>
+      <input id="mail" type="email" aria-label="Email">
+    </form>
+    `,
+  );
+}
+
+function boxyHtml(): string {
+  return fixtureHtml(
+    `
+    .kicker { margin: 0 0 8px; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: #5e584e; }
+    .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 48px; }
+    .card { border: 1px solid #c8bfb0; background: #fff; border-radius: 12px; padding: 24px; box-shadow: 0 10px 24px rgba(30, 26, 22, 0.08); }
+    .frame { position: relative; margin-top: 48px; max-width: 40rem; height: 240px; }
+    .tag { position: absolute; top: 12px; left: 12px; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: #1e1a16; background: #fff; padding: 4px 8px; }
+    @media (max-width: 720px) { .cards { grid-template-columns: minmax(0, 1fr); } }
+    `,
+    `
+    <header><a href="#top">Ridge House</a></header>
+    <section id="top">
+      <p class="kicker">01 / Overview</p>
+      <h1>Ridge House</h1>
+      <p>A four-bedroom cedar house in Dripping Springs, finished in 2019. The porch faces west.</p>
+    </section>
+    <section class="cards">
+      <article class="card"><p class="kicker">02 / Slab</p><h2>Poured in May</h2><p>Six people from the shop on Mercer Street finished the slab.</p></article>
+      <article class="card"><p class="kicker">03 / Wood</p><h2>Cedar siding</h2><p>The mill is in Dripping Springs. The boards are 1 inch thick.</p></article>
+      <article class="card"><p class="kicker">04 / Porch</p><h2>Twelve feet</h2><p>The porch faces west and stays open through October.</p></article>
+      <article class="card"><p class="kicker">05 / Price</p><h2>The bid</h2><p>The house was bid at $840,000 in 2018, before the porch was added.</p></article>
+    </section>
+    <div class="frame">
+      <span class="tag">Austin · 2019</span>
+    </div>
+    `,
+  );
+}
+
+function fixtureHtml(css: string, body: string): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ridge House</title><style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 28px 32px 80px; background: #f4f0e6; color: #1e1a16; font-family: Verdana, sans-serif; font-size: 18px; line-height: 1.5; }
+    h1, h2 { font-family: Georgia, Palatino, serif; color: #1e1a16; font-weight: 500; }
+    h1 { font-size: 64px; line-height: 0.95; margin: 0 0 16px; }
+    h2 { font-size: 32px; line-height: 1.1; margin: 0 0 8px; letter-spacing: 0; text-transform: none; }
+    p { max-width: 60ch; margin: 0 0 16px; }
+    a, button, input { font-family: inherit; font-size: 18px; color: #1e1a16; }
+    a, button, input { min-height: 44px; min-width: 44px; }
+    a { display: inline-flex; align-items: center; color: #6e2f1c; }
+    header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ddd4c4; margin-bottom: 48px; }
+    ${css}
+  </style></head><body>${body}</body></html>`;
 }
 
 main().catch((error: unknown) => {

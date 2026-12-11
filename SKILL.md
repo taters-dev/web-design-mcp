@@ -41,7 +41,7 @@ Call `record_taste_feedback` when the user likes or dislikes something you can r
 
 The server rejects vague notes and one-off copy edits. The same rule again raises its weight. A direct contradiction returns `status: "conflict"` and `conflictingRuleId`. Pass that id as `replaceRuleId` only after the user agrees to replace it. Pass `removeRuleId` to `get_taste_profile` when a rule should go.
 
-`create_design_system` includes matching rules in `tasteRules` and `guardrails`, and shifts color, type, or layout when the user did not already set that axis or a shortcut. `audit_page` and `publish_preview` return `activeTasteRules` and `tasteChecks`. Read them and fix the page. They do not change the numeric score by themselves.
+`create_design_system` includes matching rules in `tasteRules` and `guardrails`, and shifts color, type, or layout when the user did not already set that axis or a shortcut. A like is an optional motif: use at most one that fits this client, and rotate to a different motif next time. A dislike still applies. `audit_page` and `publish_preview` return `activeTasteRules` and `tasteChecks`. Read the dislikes and fix the page. Likes do not change the numeric score, and they are not a second checklist.
 
 ## Design principles
 
@@ -49,9 +49,10 @@ The server rejects vague notes and one-off copy edits. The same rule again raise
 
 - Set body copy to 55–75 characters per line. `max-width: 66ch` is a reliable default. Lines past about 80 characters make the eye lose its place. The audit flags a body paragraph wider than 80ch at 1440px.
 - Use at most two font families. One for display and one for text, or one family in two sizes. A third family looks like a font menu. The audit counts families actually used on text.
-- Pick one type scale and stay with it: 1.25 (minor third) for dense UI, 1.333 (perfect fourth) for most sites, 1.5 (perfect fifth) for editorial. Body text sits at 16–20px. The H1 is usually 2–4× the body, and at least 1.8×. The audit divides computed H1 size by body size.
+- Pick one type scale and stay with it: 1.25 (minor third) for dense UI, 1.333 (perfect fourth) for most sites, 1.5 (perfect fifth) for editorial. Body text sits at 16–20px. The H1 is usually 2–4× the body, and at least 1.8×. The audit divides computed H1 size by body size. Do not invent an 11px step for an eyebrow. The size jump is the hierarchy.
 - Body line-height 1.45–1.6. Headlines 0.95–1.15.
 - Two weights are enough. Do not set body text in a thin or hairline cut.
+- No stray micro-labels. A tiny uppercase eyebrow, a `01 /` prefix, or a corner tag on a photograph is clutter. One caption under a photo is enough. The audit flags more than two of these, and four numbered kickers or six labels is a high finding.
 
 ### Hierarchy
 
@@ -59,12 +60,14 @@ The server rejects vague notes and one-off copy edits. The same rule again raise
 - The size jump has to survive a squint. A bold 18px line on 16px body text is still body text.
 - Above the fold, at a 900px-tall window: the name, what the thing is, and one action. Save proof and detail for the scroll.
 - One primary action. Secondary actions are quiet text links, not a second button of equal weight.
-- Each section has a label and one job. If two sections say the same thing, cut one.
+- Each section has one job, named by its heading. If two sections say the same thing, cut one. Do not add a kicker above the heading to name it a second time.
 
 ### Layout
 
 - Space on an 8pt grid: 8, 16, 24, 32, 48, 64, 96. At 1× CSS, 8pt is 8px. Odd gaps (13, 22, 37) never line up.
-- Gestalt proximity: things that belong together sit closer to each other than to the next group. A heading sits 8–16px above its text and 64–96px below the previous section.
+- Gestalt proximity: things that belong together sit closer to each other than to the next group. A heading sits 8–16px above its text and 64–96px below the previous section. Space and a 1px rule make the group. A box around it does not.
+- Open canvas. The box budget is two visible cards. A form does not count, and one featured block is the intended use. Stats, features, prices, and projects sit on the paper. The audit counts bordered or filled cards and flags more than two, so a boxy page cannot score 100. Six or more cards is a high finding.
+- Pick the hero for this subject. Full-bleed atmospheric only when the photograph earns it (a building, a room, a plate). Otherwise use an asymmetric open canvas, a multi-frame diptych or triptych, or a typographic poster. `plan_sections` names one and lists the other three. Rotate on the next client.
 - Pick one or two vertical axes and keep to them. Centered headline, left paragraph, centered cards is the default landing-page silhouette. Left-align the column.
 - Nothing scrolls sideways at 390px or at 1440px. Do not hide the bug with `overflow-x: hidden` on the body. The audit compares `scrollWidth` to `clientWidth` at both sizes.
 - Images fit their column (`max-width: 100%`). A broken image icon is a broken page.
@@ -81,7 +84,7 @@ The server rejects vague notes and one-off copy edits. The same rule again raise
 - Nav links, buttons, summaries, and form controls need a hit area of at least 44×44px. Padding counts. Inline links inside a paragraph are text, not buttons. The audit measures controls at 390×844.
 - The page has to make sense at 390px before you add a desktop layout. Keep at least 16px between the text and the screen edge.
 - Anything revealed on hover must also be available on tap. Hover can change a color. It cannot be the only way to see the content.
-- A row of cards that does not fit becomes a stack. It does not become a horizontal scroller or a 10px font.
+- A row of cards should not be there to reflow. If a list does not fit, it becomes stacked rows with a hairline, not a horizontal scroller and not a 10px font.
 
 ## Anti-slop
 
@@ -93,6 +96,9 @@ Visual:
 - Neon glow: a wide saturated `box-shadow`.
 - Glassmorphism: `backdrop-filter: blur` on a translucent panel.
 - A 3-column row of cards that each open with an emoji.
+- Bordered or filled cards around every stat, feature, price, or project. Hairline rows and whitespace are the layout.
+- Tiny uppercase eyebrows, `01 /` kickers, and corner tags on photographs.
+- The same full-bleed hero, or the same card grid, on clients that do not share a subject.
 - Body text left on the browser default (Times New Roman).
 - Low-contrast gray on white.
 - Broken images and horizontal overflow at 390 or 1440.
@@ -118,7 +124,7 @@ Say a material, a place, a price, a time, or a limit instead.
 
 `get_domain_conventions` returns a hand-curated pack for construction, b2b-consulting, saas, hospitality, healthcare, ecommerce, real-estate, legal-finance, fitness, and creative-studio. Aliases map (“roofing contractor” is construction). Anything else gets a general pack.
 
-`plan_sections` (also included on `create_design_system`) is the section order. Variety is required: no third section in a row with the same pattern, at least one full-width visual or feature band, and at least one data or proof section.
+`plan_sections` (also included on `create_design_system`) is the section order. The posture is open-canvas editorial. Variety is required: no third section in a row with the same pattern, at least one full-width visual or feature band, and at least one data or proof section set as a ruled list rather than stat cards. `hero.composition` is chosen for this client. The other compositions stay in `hero.alternates`. Full-bleed is for a photograph that earns the frame.
 
 `create_design_system` is the way to get a new look. Axes:
 

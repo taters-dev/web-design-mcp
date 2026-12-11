@@ -1,5 +1,5 @@
 import type { Browser } from 'playwright';
-import { collectMetrics, type DomMetrics } from './audit-dom.js';
+import { collectMetrics, type BoxinessMetrics, type DomMetrics, type MicroLabelMetrics } from './audit-dom.js';
 import { auditCopy } from './copy.js';
 import { getBrowser } from './browser.js';
 import { show, type RenderTarget } from './page.js';
@@ -36,8 +36,19 @@ export interface AuditReport {
     overflowMobile: boolean;
     sectionFingerprints: string[];
     repeatedSectionStructure: string | null;
+    boxedCount: number;
+    boxBudget: number;
+    cardGroups: number;
+    microLabelCount: number;
+    microLabelBudget: number;
+    numberedKickers: number;
   };
 }
+
+/** A form or one featured block. More bordered or filled cards than this is a finding. */
+export const BOX_BUDGET = 2;
+/** One or two quiet labels can be a caption. More than this is decorative clutter. */
+export const MICRO_LABEL_BUDGET = 2;
 
 const WEIGHT: Record<Severity, number> = { high: 12, medium: 7, low: 3 };
 
@@ -69,7 +80,7 @@ export function scoreFindings(findings: Finding[]): { score: number; verdict: Ve
 
 function summarize(score: number, verdict: Verdict, findings: Finding[]): string {
   if (findings.length === 0) {
-    return `Score ${score}/100, ship. Line length, type ratio, fonts, contrast, and touch targets are in range, and the slop checks are clean.`;
+    return `Score ${score}/100, ship. Line length, type ratio, fonts, contrast, and touch targets are in range. The box budget, micro-labels, and the other slop checks are clean.`;
   }
   const next = findings
     .slice(0, 3)
@@ -219,6 +230,33 @@ function buildFindings(desktop: DomMetrics, mobile: DomMetrics): Finding[] {
     });
   }
 
+  const boxiness = louderBoxiness(desktop.boxiness, mobile.boxiness);
+  const boxSeverity = boxinessSeverity(boxiness);
+  if (boxSeverity) {
+    push({
+      id: 'box-budget',
+      severity: boxSeverity,
+      category: 'layout',
+      message: `${boxiness.boxedCount} bordered or filled cards are carrying the layout. The budget is ${BOX_BUDGET} visible cards. A form does not count toward it.`,
+      fix: 'Take the stats, features, prices, and projects out of bordered boxes. Let them sit on the open canvas, grouped by whitespace and type size, or separated by a 1px horizontal rule. Keep a box only for a form or a single featured block.',
+      evidence: boxiness.samples.slice(0, 4).join(' | ') || `${boxiness.boxedCount} cards in ${boxiness.cardGroups} groups`,
+    });
+  }
+
+  const labels = louderLabels(desktop.microLabels, mobile.microLabels);
+  const labelSeverity = microLabelSeverity(labels);
+  if (labelSeverity) {
+    const numbered = labels.numberedCount > 0 ? ` ${labels.numberedCount} of them are numbered kickers.` : '';
+    push({
+      id: 'micro-labels',
+      severity: labelSeverity,
+      category: 'typography',
+      message: `${labels.count} decorative micro-labels are cluttering headlines and images.${numbered} Tiny uppercase eyebrows, “01 /” prefixes, and corner tags are doing work the type should do.`,
+      fix: 'Delete the eyebrows, the numbered prefixes, and the corner tags. Let the H1 and the section headings carry the hierarchy. One quiet caption under a photograph is enough.',
+      evidence: labels.samples.slice(0, 4).join(' | ') || `${labels.count} micro-labels`,
+    });
+  }
+
   const repeated = repeatedStructure(desktop.sectionFingerprints ?? []);
   if (repeated) {
     const count = (desktop.sectionFingerprints ?? []).filter((fingerprint) => fingerprint === repeated).length;
@@ -275,8 +313,51 @@ export function reportFromMetrics(desktop: DomMetrics, mobile: DomMetrics): Audi
       overflowMobile: mobile.overflow,
       sectionFingerprints: desktop.sectionFingerprints ?? [],
       repeatedSectionStructure: repeatedStructure(desktop.sectionFingerprints ?? []),
+      boxedCount: louderBoxiness(desktop.boxiness, mobile.boxiness).boxedCount,
+      boxBudget: BOX_BUDGET,
+      cardGroups: louderBoxiness(desktop.boxiness, mobile.boxiness).cardGroups,
+      microLabelCount: louderLabels(desktop.microLabels, mobile.microLabels).count,
+      microLabelBudget: MICRO_LABEL_BUDGET,
+      numberedKickers: louderLabels(desktop.microLabels, mobile.microLabels).numberedCount,
     },
   };
+}
+
+function louderBoxiness(desktop: BoxinessMetrics | undefined, mobile: BoxinessMetrics | undefined): BoxinessMetrics {
+  const left = desktop ?? { boxedCount: 0, cardGroups: 0, samples: [] };
+  const right = mobile ?? { boxedCount: 0, cardGroups: 0, samples: [] };
+  const primary = left.boxedCount >= right.boxedCount ? left : right;
+  return {
+    boxedCount: Math.max(left.boxedCount, right.boxedCount),
+    cardGroups: Math.max(left.cardGroups, right.cardGroups),
+    samples: primary.samples,
+  };
+}
+
+function louderLabels(desktop: MicroLabelMetrics | undefined, mobile: MicroLabelMetrics | undefined): MicroLabelMetrics {
+  const left = desktop ?? { count: 0, numberedCount: 0, samples: [] };
+  const right = mobile ?? { count: 0, numberedCount: 0, samples: [] };
+  const primary = left.count >= right.count ? left : right;
+  return {
+    count: Math.max(left.count, right.count),
+    numberedCount: Math.max(left.numberedCount, right.numberedCount),
+    samples: primary.samples,
+  };
+}
+
+/** Six or more cards, or two separate card groups, is the “every section is a box” page. */
+export function boxinessSeverity(box: BoxinessMetrics): Severity | null {
+  if (box.boxedCount <= BOX_BUDGET) return null;
+  if (box.boxedCount >= 6 || box.cardGroups >= 2) return 'high';
+  return 'medium';
+}
+
+/** Six stray labels, or four numbered kickers, is a system of clutter rather than a caption. */
+export function microLabelSeverity(labels: MicroLabelMetrics): Severity | null {
+  if (labels.count <= MICRO_LABEL_BUDGET && labels.numberedCount < 3) return null;
+  if (labels.count >= 6 || labels.numberedCount >= 4) return 'high';
+  if (labels.count > MICRO_LABEL_BUDGET || labels.numberedCount >= 3) return 'medium';
+  return null;
 }
 
 export async function auditTarget(target: RenderTarget, browser?: Browser): Promise<AuditReport> {
@@ -288,6 +369,12 @@ export async function auditTarget(target: RenderTarget, browser?: Browser): Prom
   });
   try {
     await show(page, target);
+    // tsx names functions with a `__name` helper that does not exist in the page.
+    // Defining it here keeps page.evaluate(collectMetrics) working under tsx and tsc.
+    await page.evaluate(() => {
+      const scope = globalThis as unknown as { __name?: (fn: unknown, value?: string) => unknown };
+      if (typeof scope.__name !== 'function') scope.__name = (fn) => fn;
+    });
     const desktop = await page.evaluate(collectMetrics);
     await page.setViewportSize({ width: 390, height: 844 });
     const mobile = await page.evaluate(collectMetrics);
