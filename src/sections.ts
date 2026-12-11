@@ -17,19 +17,88 @@ export interface PlannedSection {
   summary: string;
 }
 
+export const HERO_COMPOSITIONS = [
+  'full-bleed-atmospheric',
+  'asymmetric-open-canvas',
+  'multi-frame',
+  'typographic-poster',
+] as const;
+
+export type HeroComposition = (typeof HERO_COMPOSITIONS)[number];
+
+export interface HeroPlan {
+  composition: HeroComposition;
+  summary: string;
+  when: string;
+  /** The compositions not chosen for this client. Rotate to one of these next time. */
+  alternates: HeroComposition[];
+}
+
 export interface SectionPlan {
   kind: 'section-plan';
   layout: string;
   industry: { id: string; label: string; fallback: boolean };
+  /** Open-canvas editorial is the default. Cards are the exception. */
+  canvas: 'open-canvas';
+  boxBudget: string;
+  hero: HeroPlan;
   sections: PlannedSection[];
   rules: string[];
 }
 
+export const BOX_BUDGET_RULE =
+  'Open canvas. The box budget is two visible cards. A form does not count, and one featured block is the intended use. Do not wrap stats, features, prices, or projects in bordered or filled cards. Group them with whitespace, type hierarchy, or a 1px horizontal rule.';
+
 export const SECTION_RULES = [
   'No more than two consecutive sections may share the same structural pattern.',
-  'At least one section is a full-width visual, media, or feature band.',
-  'At least one section is concrete data or proof: numbers, names, places, or a spec list.',
+  'At least one section is a full-width visual, media, or feature band. A full-bleed photograph is for a subject that earns the frame, not the default hero.',
+  'At least one section is concrete data or proof: numbers, names, places, or a spec list, set as a ruled list or a single line, not stat cards.',
+  BOX_BUDGET_RULE,
+  'Vary the hero. Use hero.composition for this client. The alternates are full-bleed atmospheric, asymmetric open canvas, multi-frame, and typographic poster. Do not ship the same hero on the next client.',
+  'Confident type. The H1 and the section headings carry the page. No tiny uppercase eyebrow above the headline, no 01 / 02 / kickers, and no corner tags on photographs.',
+  'Saved taste likes are optional motifs. Use at most one that fits this client. Do not stamp every like onto the page. Dislikes still apply.',
 ];
+
+const HERO_COPY: Record<HeroComposition, { summary: string; when: string }> = {
+  'full-bleed-atmospheric': {
+    summary:
+      'One photograph, edge to edge, type in the margin or a single line on the image. No card, no corner tag, no eyebrow. Use this only when the subject earns the frame.',
+    when: 'A building, a room, a landscape, or a plate can carry a full-bleed hero. A generic stock frame cannot.',
+  },
+  'asymmetric-open-canvas': {
+    summary:
+      'Open paper. A narrow column and a wide sentence on two axes. The H1 is the hero. No box around it and no kicker above it.',
+    when: 'A service, a practice, or a trade where the words and one fact do the work.',
+  },
+  'multi-frame': {
+    summary:
+      'Two or three photographs in an unequal diptych or triptych, with paper between the frames. Not three equal bordered cards, and not one generic full-bleed.',
+    when: 'A portfolio, a set of projects, or a story that needs more than one frame.',
+  },
+  'typographic-poster': {
+    summary: 'The H1 is the whole hero. Huge type, one concrete fact under it, almost no image. Open canvas.',
+    when: 'The name and one fact can hold the first screen: a supper club, a studio, a short menu.',
+  },
+};
+
+/** Pick one hero for this client. The other three stay in `alternates` so the next client can rotate. */
+export function chooseHero(input: { industryId: string; brief: string; layout: string }): HeroPlan {
+  const text = `${input.brief} ${input.industryId}`.toLowerCase();
+  let composition: HeroComposition = 'asymmetric-open-canvas';
+  if (/wedding|photographer|photography|portrait/.test(text)) composition = 'multi-frame';
+  else if (/home builder|custom home|\barchitect|\bresidence|\bbuilder\b/.test(text)) composition = 'full-bleed-atmospheric';
+  else if (/restaurant|\bcafe\b|supper|bakery|kitchen|\bmenu\b|filipino|diner|bistro/.test(text)) composition = 'typographic-poster';
+  else if (input.layout === 'single-column-showcase' || input.industryId === 'creative-studio') composition = 'multi-frame';
+  else if (input.layout === 'dense-tool' || input.industryId === 'saas') composition = 'typographic-poster';
+  else if (input.layout === 'directory-grid') composition = 'asymmetric-open-canvas';
+  const copy = HERO_COPY[composition];
+  return {
+    composition,
+    summary: copy.summary,
+    when: copy.when,
+    alternates: HERO_COMPOSITIONS.filter((item) => item !== composition),
+  };
+}
 
 const FULL_BLEED: ReadonlySet<SectionPattern> = new Set(['media-band', 'feature-band']);
 
@@ -42,7 +111,7 @@ function proofSummary(industryId: string): string {
     case 'hospitality':
       return 'Address, days, a clock time, and a price or a seat count.';
     case 'saas':
-      return 'Price or limit, the platform it runs on, and one thing it does not do.';
+      return 'Price or limit, the platform it runs on, and one thing it does not do. One line or a ruled list, not three stat cards.';
     case 'healthcare':
       return 'Clinician, credential, hours, and the street address.';
     case 'legal-finance':
@@ -58,7 +127,7 @@ function proofSummary(industryId: string): string {
     case 'b2b-consulting':
       return 'A named principal, one engagement with a number, and how long the work takes.';
     default:
-      return 'A short table of real figures: a price, a date, a place, or a limit.';
+      return 'A short list of real figures: a price, a date, a place, or a limit. On the open canvas, not in stat cards.';
   }
 }
 
@@ -67,7 +136,7 @@ function basePlan(layout: LayoutId, industryId: string): PlannedSection[] {
   switch (layout) {
     case 'asymmetric-split':
       return [
-        { id: 'open', role: 'Name and one action', pattern: 'hero', summary: 'Narrow label column, wide sentence, one link on the text axis.' },
+        { id: 'open', role: 'Name and one action', pattern: 'hero', summary: 'Open canvas. Narrow heading column, wide sentence, one link on the text axis. No box and no eyebrow.' },
         { id: 'proof', role: 'Proof', pattern: 'data-proof', summary: proof },
         { id: 'picture', role: 'Full-width image', pattern: 'media-band', summary: 'One photograph or drawing, edge to edge, with a caption that names a place or a material.' },
         { id: 'index', role: 'Offer', pattern: 'list', summary: 'Rows, not equal cards. A label and a fact on each row.' },
@@ -76,7 +145,7 @@ function basePlan(layout: LayoutId, industryId: string): PlannedSection[] {
       ];
     case 'dense-tool':
       return [
-        { id: 'open', role: 'Product name and one action', pattern: 'hero', summary: 'Name, one sentence, one button. No illustration behind it.' },
+        { id: 'open', role: 'Product name and one action', pattern: 'hero', summary: 'Name, one sentence, one button, on open paper. No illustration behind it and no card around it.' },
         { id: 'spec', role: 'Spec', pattern: 'data-proof', summary: proof },
         { id: 'band', role: 'One feature, full width', pattern: 'feature-band', summary: 'A single capability with a screenshot or a mono label, full measure of the page.' },
         { id: 'index', role: 'The rest of the surface', pattern: 'list', summary: 'A short list of what it is not, or of the keys and limits.' },
@@ -84,7 +153,7 @@ function basePlan(layout: LayoutId, industryId: string): PlannedSection[] {
       ];
     case 'single-column-showcase':
       return [
-        { id: 'open', role: 'Name', pattern: 'hero', summary: 'Large H1, one paragraph, one action.' },
+        { id: 'open', role: 'Name', pattern: 'hero', summary: 'Large H1, one paragraph, one action. The type is the hero. No kicker above it.' },
         { id: 'note', role: 'Why this one', pattern: 'statement', summary: 'One concrete paragraph. A material, a client, or a constraint.' },
         { id: 'picture', role: 'Full-width work', pattern: 'media-band', summary: 'One image, full width, captioned with a year or a place.' },
         { id: 'proof', role: 'Facts', pattern: 'data-proof', summary: proof },
@@ -92,7 +161,7 @@ function basePlan(layout: LayoutId, industryId: string): PlannedSection[] {
       ];
     case 'directory-grid':
       return [
-        { id: 'open', role: 'What this index is', pattern: 'hero', summary: 'Name and one line of context. Left aligned.' },
+        { id: 'open', role: 'What this index is', pattern: 'hero', summary: 'Name and one line of context on open paper. Left aligned. No eyebrow.' },
         { id: 'index', role: 'Rows', pattern: 'directory', summary: 'Hairline rows. A label and a fact. No emoji column.' },
         { id: 'proof', role: 'Proof', pattern: 'data-proof', summary: proof },
         { id: 'picture', role: 'One picture', pattern: 'media-band', summary: 'A single full-width image so the page is not only rows.' },
@@ -100,7 +169,7 @@ function basePlan(layout: LayoutId, industryId: string): PlannedSection[] {
       ];
     default:
       return [
-        { id: 'open', role: 'Masthead', pattern: 'hero', summary: 'Eyebrow, H1, a 66ch lede, one action.' },
+        { id: 'open', role: 'Masthead', pattern: 'hero', summary: 'H1 and a 66ch lede on open paper. One action. No eyebrow and no box.' },
         { id: 'story', role: 'The specific thing', pattern: 'split', summary: 'A narrow label and a wide column. One job for the section.' },
         { id: 'proof', role: 'Proof', pattern: 'data-proof', summary: proof },
         { id: 'picture', role: 'Full-width image', pattern: 'media-band', summary: 'One full-width photograph or a large captioned figure. Not a three-up gallery.' },
@@ -161,7 +230,19 @@ export function planSections(input: { layout?: string | null; brief?: string | n
   const industry = matchIndustry(source || 'general');
   const layout = (input.layout ?? 'editorial') as LayoutId;
   const conventions = getDomainConventions(source || industry.label);
+  const hero = chooseHero({ industryId: industry.id, brief: source, layout });
   const sections = enforceSectionVariety(basePlan(layout, industry.id));
+  if (sections[0]?.pattern === 'hero') {
+    sections[0] = {
+      ...sections[0],
+      summary: hero.summary,
+    };
+  }
+  for (const section of sections) {
+    if (section.pattern === 'data-proof' && !/stat cards/i.test(section.summary)) {
+      section.summary = `${section.summary} Put the figures on the open canvas, in a ruled list or one line, not in stat cards.`;
+    }
+  }
   if (conventions.sectionTypes[0] && sections[1]) {
     sections[1] = {
       ...sections[1],
@@ -171,6 +252,9 @@ export function planSections(input: { layout?: string | null; brief?: string | n
   return {
     kind: 'section-plan',
     layout,
+    canvas: 'open-canvas',
+    boxBudget: 'Two visible cards. A form does not count. One featured block is the intended use. Everything else sits on the paper.',
+    hero,
     industry: { id: industry.id, label: industry.label, fallback: industry.fallback },
     sections,
     rules: SECTION_RULES,

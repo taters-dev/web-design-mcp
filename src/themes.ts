@@ -146,6 +146,7 @@ export const THEMES: Theme[] = [
     colorDiscipline: '60% warm paper, 30% ink and hairline rules, 10% a dark terracotta used on one link.',
     antiPatterns: [
       'Do not center the headline, then left-align the paragraph, then center a row of cards.',
+      'Do not put an uppercase eyebrow above the H1, or a bordered card around every section. The type and the paper do the work.',
       'Do not put the accent behind a pill button. Underline the one action instead.',
       'Do not use Inter, a purple gradient, or a stock photo washed with a tint.',
       'Do not invent a testimonial. Quote a real person or describe the work.',
@@ -217,7 +218,7 @@ hr, .rule { border: 0; border-top: 1px solid var(--ink); margin: 48px 0; }`,
     typography: {
       display: 'IBM Plex Sans',
       text: 'IBM Plex Sans',
-      note: 'Plex Sans for reading. Plex Mono for labels and eyebrows only, never for a paragraph.',
+      note: 'Plex Sans for reading. Plex Mono for a spec or a single caption, never for a paragraph and not as a kicker on every section.',
       bodySize: '17–18px',
       scale: 'Minor third, 1.25, with one large step for the H1.',
       lineLength: '62–68ch',

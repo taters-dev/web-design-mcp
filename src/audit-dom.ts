@@ -21,6 +21,22 @@ export interface DomMetrics {
   emojiGrid: boolean;
   brokenImages: { src: string; alt: string }[];
   sectionFingerprints: string[];
+  boxiness: BoxinessMetrics;
+  microLabels: MicroLabelMetrics;
+}
+
+/** Bordered or filled cards the audit counts against the box budget. */
+export interface BoxinessMetrics {
+  boxedCount: number;
+  cardGroups: number;
+  samples: string[];
+}
+
+/** Tiny uppercase kickers, numbered prefixes, and corner tags. */
+export interface MicroLabelMetrics {
+  count: number;
+  numberedCount: number;
+  samples: string[];
 }
 
 export interface ContrastFailure {
@@ -402,6 +418,211 @@ export function collectMetrics(): DomMetrics {
       alt: image.alt.slice(0, 80),
     }));
 
+  const colorDistance = (
+    left: { r: number; g: number; b: number },
+    right: { r: number; g: number; b: number },
+  ) => Math.abs(left.r - right.r) + Math.abs(left.g - right.g) + Math.abs(left.b - right.b);
+
+  const borderSides = (style: CSSStyleDeclaration): number => {
+    let count = 0;
+    for (const side of ['top', 'right', 'bottom', 'left']) {
+      const width = parseFloat(style.getPropertyValue(`border-${side}-width`));
+      const borderStyle = style.getPropertyValue(`border-${side}-style`);
+      const color = parseColor(style.getPropertyValue(`border-${side}-color`));
+      if (width >= 1 && borderStyle !== 'none' && borderStyle !== 'hidden' && color && color.a >= 0.2) count += 1;
+    }
+    return count;
+  };
+
+  const shadowBlobs = (shadow: string): string[] => {
+    const blobs: string[] = [];
+    let current = '';
+    let depth = 0;
+    for (const char of shadow) {
+      if (char === '(') depth += 1;
+      if (char === ')') depth -= 1;
+      if (char === ',' && depth === 0) {
+        blobs.push(current);
+        current = '';
+        continue;
+      }
+      current += char;
+    }
+    if (current.trim()) blobs.push(current);
+    return blobs;
+  };
+
+  const hasCardShadow = (style: CSSStyleDeclaration): boolean => {
+    if (!style.boxShadow || style.boxShadow === 'none') return false;
+    return shadowBlobs(style.boxShadow).some((blob) => {
+      const px = [...blob.matchAll(/(-?[\d.]+)px/g)].map((item) => Math.abs(Number(item[1])));
+      const blur = px.length >= 3 ? px[2] : 0;
+      if (blur < 6) return false;
+      const colorMatch = blob.match(/rgba?\([^)]+\)/);
+      if (!colorMatch) return true;
+      const color = parseColor(colorMatch[0]);
+      return Boolean(color && color.a >= 0.04);
+    });
+  };
+
+  const canvasOf = (
+    element: Element,
+  ): { kind: 'solid'; color: { r: number; g: number; b: number; a: number } } | { kind: 'gradient' } | { kind: 'none' } => {
+    let node = element.parentElement;
+    while (node) {
+      const style = getComputedStyle(node);
+      const image = style.backgroundImage;
+      const color = parseColor(style.backgroundColor);
+      if (image && image !== 'none' && /gradient/i.test(image)) return { kind: 'gradient' };
+      if (color && color.a >= 0.9) return { kind: 'solid', color };
+      node = node.parentElement;
+    }
+    return { kind: 'none' };
+  };
+
+  const hasDistinctFill = (element: Element): boolean => {
+    const style = getComputedStyle(element);
+    const color = parseColor(style.backgroundColor);
+    if (!color || color.a < 0.12) return false;
+    const canvas = canvasOf(element);
+    if (canvas.kind === 'gradient' || canvas.kind === 'none') return true;
+    const flat = composite(color, canvas.color);
+    return colorDistance(flat, canvas.color) >= 28;
+  };
+
+  const isPageBand = (element: Element, style: CSSStyleDeclaration): boolean => {
+    const rect = element.getBoundingClientRect();
+    const viewport = document.documentElement.clientWidth || window.innerWidth;
+    if (rect.width < viewport * 0.88) return false;
+    if (borderSides(style) >= 2) return false;
+    if (hasCardShadow(style)) return false;
+    const radius = Math.max(
+      parseFloat(style.borderTopLeftRadius) || 0,
+      parseFloat(style.borderTopRightRadius) || 0,
+      parseFloat(style.borderBottomLeftRadius) || 0,
+      parseFloat(style.borderBottomRightRadius) || 0,
+    );
+    if (radius >= 8) return false;
+    const tag = element.tagName;
+    if (tag === 'SECTION' || tag === 'HEADER' || tag === 'FOOTER' || tag === 'MAIN') return true;
+    if (tag === 'ARTICLE') {
+      const parent = element.parentElement;
+      const siblingArticles = parent ? [...parent.children].filter((child) => child.tagName === 'ARTICLE').length : 0;
+      if (siblingArticles >= 3) return false;
+      return true;
+    }
+    const siblings = element.parentElement
+      ? [...element.parentElement.children].filter((child) => child.nodeType === Node.ELEMENT_NODE)
+      : [];
+    return siblings.length < 3;
+  };
+
+  const BOX_SKIP = new Set([
+    'HTML', 'BODY', 'HEAD', 'MAIN', 'HEADER', 'FOOTER', 'NAV', 'FORM', 'FIELDSET',
+    'INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'IMG', 'SVG', 'VIDEO', 'PICTURE',
+    'HR', 'BR', 'LABEL', 'SCRIPT', 'STYLE', 'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'TD', 'TH',
+  ]);
+
+  const boxCandidates: Element[] = [];
+  for (const element of document.querySelectorAll('body *')) {
+    if (BOX_SKIP.has(element.tagName) || !visible(element)) continue;
+    if (element.closest('nav, footer, button')) continue;
+    if (element.getAttribute('role') === 'button') continue;
+    const style = getComputedStyle(element);
+    const rect = element.getBoundingClientRect();
+    if (rect.width < 96 || rect.height < 52) continue;
+    const docHeight = Math.max(document.documentElement.scrollHeight, window.innerHeight);
+    if (rect.width >= (document.documentElement.clientWidth || rect.width) * 0.9 && rect.height >= docHeight * 0.85) continue;
+    const sides = borderSides(style);
+    const fill = hasDistinctFill(element);
+    const shadow = hasCardShadow(style);
+    if (sides < 2 && !fill && !shadow) continue;
+    if (sides < 2 && !shadow && isPageBand(element, style)) continue;
+    if (element.tagName === 'A' && (rect.height < 72 || element.closest('header'))) continue;
+    boxCandidates.push(element);
+  }
+
+  const boxSet = new Set(boxCandidates);
+  const boxes = boxCandidates.filter((element) => {
+    for (const other of boxSet) {
+      if (other !== element && element.contains(other)) return false;
+    }
+    return true;
+  });
+  const groupParents = new Set<Element>();
+  let cardGroups = 0;
+  for (const box of boxes) {
+    const parent = box.parentElement;
+    if (!parent || groupParents.has(parent)) continue;
+    const direct = boxes.filter((item) => item.parentElement === parent).length;
+    if (direct >= 3) {
+      cardGroups += 1;
+      groupParents.add(parent);
+    }
+  }
+  const boxSamples = boxes
+    .map((element) => {
+      const heading = element.querySelector('h1,h2,h3,h4');
+      const text = (heading?.textContent ?? element.textContent ?? '').replace(/\s+/g, ' ').trim();
+      return (text || element.tagName.toLowerCase()).slice(0, 72);
+    })
+    .filter((sample, index, all) => sample && all.indexOf(sample) === index)
+    .slice(0, 6);
+
+  const numberedKicker = (text: string): boolean => {
+    const trimmed = text.trim();
+    if (/^\d{1,2}\s*\/\s*\S/.test(trimmed)) return true;
+    if (/^0\d\s*[–—·•|]\s+\S/.test(trimmed)) return true;
+    if (/^0\d\s+-\s+\S/.test(trimmed)) return true;
+    if (/^0\d\.\s+\S/.test(trimmed) && trimmed.length <= 40) return true;
+    return false;
+  };
+  const shouted = (text: string): boolean => {
+    const letters = text.replace(/[^A-Za-z]/g, '');
+    return letters.length >= 3 && letters === letters.toUpperCase();
+  };
+
+  const labelCandidates: Element[] = [];
+  for (const element of document.querySelectorAll('p, span, h2, h3, h4, h5, h6, figcaption, small, li, em, strong, div, a')) {
+    if (!visible(element) || element.closest('nav, footer, button')) continue;
+    if (element.querySelector('h1, h2, h3, p, ul, ol, li, img, section, article')) continue;
+    const rect = element.getBoundingClientRect();
+    if (rect.width < 8 || rect.height < 8) continue;
+    const text = (element.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (text.length < 2 || text.length > 48) continue;
+    const style = getComputedStyle(element);
+    const fontSize = parseFloat(style.fontSize);
+    const numbered = numberedKicker(text);
+    const uppercase = style.textTransform === 'uppercase' || style.fontVariantCaps === 'small-caps' || shouted(text);
+    const tracked = style.letterSpacing !== 'normal' && Math.abs(parseFloat(style.letterSpacing) || 0) >= 0.8;
+    const tiny = fontSize <= 15;
+    const corner = (style.position === 'absolute' || style.position === 'fixed') && fontSize <= 15;
+    const heading = /^H[2-6]$/.test(element.tagName);
+    let matched = false;
+    if (heading) matched = numbered && fontSize <= 22;
+    else if (numbered && fontSize <= 20) matched = true;
+    else if (corner && text.length <= 32 && (uppercase || tracked || numbered)) matched = true;
+    else if (tiny && (uppercase || tracked)) {
+      const next = element.nextElementSibling;
+      const prev = element.previousElementSibling;
+      const nearHeading = (node: Element | null) => Boolean(node && /^H[1-6]$/.test(node.tagName));
+      const parent = element.parentElement;
+      matched = nearHeading(next) || nearHeading(prev) || Boolean(parent?.querySelector('h1, h2, h3, img, figure, picture'));
+    }
+    if (matched) labelCandidates.push(element);
+  }
+
+  const microLabels = labelCandidates.filter(
+    (element) => !labelCandidates.some((other) => other !== element && other.contains(element)),
+  );
+  let numberedCount = 0;
+  const labelSamples: string[] = [];
+  for (const element of microLabels) {
+    const text = (element.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (numberedKicker(text)) numberedCount += 1;
+    if (labelSamples.length < 6 && !labelSamples.includes(text.slice(0, 60))) labelSamples.push(text.slice(0, 60));
+  }
+
   return {
     text: document.body?.innerText ?? '',
     h1Text: h1 ? (h1.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 120) : null,
@@ -424,5 +645,15 @@ export function collectMetrics(): DomMetrics {
     emojiGrid,
     brokenImages,
     sectionFingerprints,
+    boxiness: {
+      boxedCount: boxes.length,
+      cardGroups,
+      samples: boxSamples,
+    },
+    microLabels: {
+      count: microLabels.length,
+      numberedCount,
+      samples: labelSamples,
+    },
   };
 }

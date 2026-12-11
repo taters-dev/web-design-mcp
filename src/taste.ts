@@ -441,7 +441,7 @@ export function tasteCheckLines(rules: TasteRule[]): { id: string; scope: string
     weight: rule.weight,
     verify:
       rule.sentiment === 'like'
-        ? `Confirm the page follows this saved taste: ${rule.proposedRule}`
+        ? `Optional motif, not a requirement. Use it only when it fits this client, and do not repeat it on every page: ${rule.proposedRule}`
         : `Confirm the page does not do this: ${rule.proposedRule}`,
   }));
 }

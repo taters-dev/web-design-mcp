@@ -14,6 +14,8 @@ Slop is a page that could belong to anyone. The audit looks for specific tells, 
 - Gray text on white that fails 4.5:1, and text sitting on a tint that was never checked.
 - Broken images, and boxes wider than the viewport at 390px or 1440px.
 - A drop shadow and a 24px radius on every region. Depth is not decoration.
+- Bordered or filled cards around every stat, feature, price, and project. The box budget is two visible cards. A form does not count, and one featured block is the intended use. Everything else sits on the open canvas, grouped by whitespace, type size, or a 1px horizontal rule.
+- Stray micro-labels: a tiny uppercase eyebrow on every headline, numbered kickers (01 /, 02 /), and corner tags floating on photographs. The headline is the hierarchy.
 
 ## Copy tells
 
@@ -40,10 +42,11 @@ Also avoid:
 - “Licensed & insured” with no license number, and “Est.” with no year.
 - The cadence “isn’t just / not just / is not”, “We [verb] so you can [verb]”, and a run of sentences that are all the same length.
 - Three sections in a row with the same columns. One of them should be a full-width band or a proof list.
+- The same hero on every client. Full-bleed is for a photograph that earns the frame. Other pages want an asymmetric open canvas, a multi-frame layout, or a typographic poster.
 
 ## What to do instead
 
-Name a material, a place, a price, a time, or a limit. Use one accent. Use two families. Keep the body column near 66ch. Make the H1 obviously larger than the paragraph. Give controls a 44px hit area. Then run \`audit_page\` and fix the high findings before you show the page to anyone.
+Name a material, a place, a price, a time, or a limit. Use one accent. Use two families. Keep the body column near 66ch. Make the H1 obviously larger than the paragraph, and do not prop it up with an eyebrow. Give controls a 44px hit area. Keep the page on the open canvas. Then run \`audit_page\` and fix the high findings before you show the page to anyone. A boxy or label-cluttered page does not score 100.
 
 ## Composable directions
 

@@ -91,6 +91,15 @@ export interface DesignSystem {
     measure: string;
     notes: string;
   };
+  /** Default posture for the page. Likes in tasteRules are motifs, not a checklist. */
+  posture: {
+    canvas: 'open-canvas';
+    boxBudget: string;
+    heroComposition: string;
+    heroAlternates: string[];
+    type: string;
+    taste: string;
+  };
   sectionPlan: SectionPlan;
   missingFacts: ReturnType<typeof missingFacts>;
   referenceNotes: ReferenceNote[];
@@ -133,12 +142,12 @@ const LAYOUTS_DETAIL: Record<
   { cadence: string[]; spacing: string; measure: string; density: Density; radius: RadiusFeel; notes: string }
 > = {
   editorial: {
-    cadence: ['masthead', 'eyebrow and H1', '66ch lede', 'one action', 'labeled sections', 'ruled list', 'footer'],
+    cadence: ['masthead', 'H1 on open paper', '66ch lede', 'one action', 'sections divided by space or a hairline', 'ruled list', 'footer'],
     spacing: '8, 16, 24, 32, 48, 64, 96',
     measure: '66ch',
     density: 'airy',
     radius: 'sharp',
-    notes: 'A magazine column. Left edge, hairline rules, no cards.',
+    notes: 'A magazine column. Left edge, hairline rules, open canvas. No card grid. No eyebrow above the H1. The size jump is the hierarchy.',
   },
   'asymmetric-split': {
     cadence: ['masthead', 'narrow label column', 'wide text column', 'one action on the text axis', 'footer on the same axes'],
@@ -146,7 +155,7 @@ const LAYOUTS_DETAIL: Record<
     measure: '62ch',
     density: 'airy',
     radius: 'sharp',
-    notes: 'Two vertical axes. The label column is narrow. Do not center either column.',
+    notes: 'Two vertical axes on open paper. The label column is a real heading, not a kicker stacked on another heading. Do not center either column.',
   },
   'dense-tool': {
     cadence: ['product name and one action', 'short spec list', 'mono labels', 'primary panel', 'footer'],
@@ -154,7 +163,7 @@ const LAYOUTS_DETAIL: Record<
     measure: '68ch',
     density: 'compact',
     radius: 'sharp',
-    notes: 'Tight rhythm. Mono is for labels. One accent rule, not a glow.',
+    notes: 'Tight rhythm on open paper. Mono is for a spec, not a kicker on every block. One accent rule, not a card grid or a glow.',
   },
   'single-column-showcase': {
     cadence: ['name', 'large H1', 'one paragraph', 'one action', 'one proof section', 'footer'],
@@ -162,7 +171,7 @@ const LAYOUTS_DETAIL: Record<
     measure: '58ch',
     density: 'airy',
     radius: 'sharp',
-    notes: 'One column, a lot of paper, one thing per section.',
+    notes: 'One column, a lot of paper, one thing per section. No boxes around the work. Confident type, no stray labels.',
   },
   'directory-grid': {
     cadence: ['name and one line of context', 'index of rows', 'hairline between rows', 'one action', 'footer'],
@@ -170,7 +179,7 @@ const LAYOUTS_DETAIL: Record<
     measure: '64ch',
     density: 'balanced',
     radius: 'sharp',
-    notes: 'Rows, not equal cards. A label and a fact on each row. No emoji, no third column of icons.',
+    notes: 'Rows on the open canvas, not equal cards. A heading and a fact on each row. No emoji, no third column of icons, no numbered kickers.',
   },
 };
 
@@ -332,6 +341,14 @@ export async function createDesignSystem(input: DesignSystemInput): Promise<Desi
       spacing: layoutDetail.spacing,
       measure: layoutDetail.measure,
       notes: layoutDetail.notes,
+    },
+    posture: {
+      canvas: 'open-canvas',
+      boxBudget: sectionPlan.boxBudget,
+      heroComposition: sectionPlan.hero.composition,
+      heroAlternates: sectionPlan.hero.alternates,
+      type: 'Confident scale contrast. The H1 carries the page. No stray uppercase eyebrows, numbered kickers, or corner tags.',
+      taste: 'Likes are optional motifs. Use at most one that fits this client and rotate the rest. Dislikes still apply.',
     },
     sectionPlan,
     missingFacts: facts,
@@ -571,6 +588,10 @@ function guardrails(brief: string | null, fonts: FontPair, layoutNote: string, m
     'One accent, on one action. Neutrals do the rest. Body text must clear 4.5:1. Large text (24px, or about 19px bold) must clear 3:1.',
     'Controls are at least 44×44px. Space on the 8pt scale in the tokens.',
     'Follow sectionPlan. Do not place three sections with the same structure in a row. Include the full-width band and the proof section.',
+    'Open canvas. The box budget is two visible cards. A form does not count, and one featured block is the intended use. Do not put stats, features, prices, or projects in bordered or filled cards. Use whitespace and a 1px rule.',
+    'Hero composition comes from sectionPlan.hero. Do not repeat it on the next client. Full-bleed only when the photograph earns the frame. The other compositions are asymmetric open canvas, multi-frame, and typographic poster.',
+    'Confident type. Make the H1 obviously larger than the body. Do not put a tiny uppercase eyebrow, a 01 / kicker, or a corner tag on every headline and photograph.',
+    'Saved taste likes are optional motifs. Apply at most one that fits this client, and rotate the rest. Dislikes still apply.',
     layoutNote,
     missing.length > 0
       ? `These facts are not in the brief. Ask for them, or do not invent them: ${missing.join('; ')}.`
@@ -624,8 +645,10 @@ function publishTasteRule(rule: TasteRule): DesignSystem['tasteRules'][number] {
 }
 
 function tasteLine(rule: TasteRule): string {
-  const stance = rule.sentiment === 'like' ? 'follow' : 'avoid';
-  return `Taste (${rule.scope}, ${rule.element}, ${stance}): ${rule.proposedRule}`;
+  if (rule.sentiment === 'like') {
+    return `Taste (${rule.scope}, ${rule.element}, optional motif): ${rule.proposedRule} Use this only if it fits this client. Do not stamp every like onto the page. Rotate motifs across clients.`;
+  }
+  return `Taste (${rule.scope}, ${rule.element}, avoid): ${rule.proposedRule}`;
 }
 
 function voiceFor(brief: string | null): string {

@@ -39,8 +39,17 @@ export const PRINCIPLES: DesignPrinciple[] = [
     title: 'One type scale',
     rule: 'Pick one ratio and stay with it: 1.25 for dense UI, 1.333 for most sites, 1.5 for editorial. Body text sits at 16–20px. The H1 is usually 2–4× the body size.',
     why: 'A scale gives headlines, labels, and body text a reason to be different sizes. Random pixel values do not.',
-    practice: 'Write the steps down (14, 18, 24, 32, 48, 72 or similar) and only use those. Keep headline leading tight, about 0.95–1.15, and body leading at 1.45–1.6.',
+    practice: 'Write the steps down (16, 20, 32, 48, 72 or similar) and only use those. Keep headline leading tight, about 0.95–1.15, and body leading at 1.45–1.6. Do not invent an 11px step for an eyebrow. The H1 has to be obviously larger than the paragraph.',
     audit: 'audit_page measures the H1-to-body computed size ratio and flags a weak jump under 1.75×.',
+  },
+  {
+    id: 'micro-labels',
+    topic: 'typography',
+    title: 'No stray micro-labels',
+    rule: 'Let the headline carry the page. Do not stack a tiny uppercase eyebrow, a numbered prefix (01 /), and a corner tag on the headline or the photograph.',
+    why: 'Kickers and corner metadata are how a generated page fills space it does not know how to use. Quiet type with a real size jump reads as confident. A field of 11px labels reads as clutter.',
+    practice: 'One caption under a photograph is enough, and it should be a sentence. Section headings are headings, not a second line of tracked capitals above the heading. If you can delete the label and the page still makes sense, delete it.',
+    audit: 'audit_page counts decorative micro-labels and flags more than two. Four or more numbered kickers, or six labels, is a high finding.',
   },
   {
     id: 'type-weight',
@@ -66,7 +75,7 @@ export const PRINCIPLES: DesignPrinciple[] = [
     title: 'A visible size jump',
     rule: 'The H1 should be at least 1.8× the body size, usually 2.5–4×. Editorial display type can go to about 4.5×.',
     why: 'If you squint and the headline does not separate from the paragraph, the page has no hierarchy.',
-    practice: 'Change the ratio, not the weight alone. A bold 18px headline on 16px body text is still body text.',
+    practice: 'Change the ratio, not the weight alone. A bold 18px headline on 16px body text is still body text. Do not fake the jump with an uppercase kicker.',
     audit: 'audit_page divides computed H1 font-size by the body paragraph font-size.',
   },
   {
@@ -102,7 +111,34 @@ export const PRINCIPLES: DesignPrinciple[] = [
     title: 'Gestalt proximity',
     rule: 'Things that belong together sit closer to each other than to the next group.',
     why: 'Proximity is how readers tell a label from the paragraph it introduces, and a section from the next section, without a box around every idea.',
-    practice: 'A heading sits 8–16px above its text and 64–96px below the previous section. Do not put the same margin on every element.',
+    practice: 'A heading sits 8–16px above its text and 64–96px below the previous section. Do not put the same margin on every element. Do not draw a box to create the group. Space and a 1px rule already do that.',
+    audit: null,
+  },
+  {
+    id: 'open-canvas',
+    topic: 'layout',
+    title: 'Open canvas, strict box budget',
+    rule: 'Content sits on the open canvas. The box budget is two visible cards. A form does not count, and one featured block is the intended use. Stats, feature lists, pricing tiers, and project items do not each get a bordered or filled card.',
+    why: 'A rectangle around every idea is the default AI page. It looks busy and it all looks the same. Whitespace, type size, and a hairline are how a reader groups things without a grid of cards.',
+    practice: 'Paint paper and ink first. Separate a list with border-top: 1px on the row, or with 32–64px of space. Do not add a background tint, a 12px radius, and a shadow to each item. The box budget is two visible cards on the whole page, and a form does not spend it.',
+    audit: 'audit_page counts bordered or filled cards (not hairline rows, not form controls) and flags a page with more than two. Six or more cards is a high finding, so a boxy page cannot score 100.',
+  },
+  {
+    id: 'hero-variance',
+    topic: 'layout',
+    title: 'A hero chosen for this subject',
+    rule: 'Choose the hero for this client. Full-bleed atmospheric only when the photograph earns it. Otherwise use an asymmetric open canvas, a multi-frame diptych or triptych, or a typographic poster.',
+    why: 'The same full-bleed stock hero, and the same row of cards under it, is how unrelated clients end up looking like one template.',
+    practice: 'plan_sections names one composition and lists the other three. Use the one it names. On the next client, rotate. A building, a room, or a plate can go full-bleed. A practice, a menu, or a studio name often should not.',
+    audit: null,
+  },
+  {
+    id: 'taste-motifs',
+    topic: 'layout',
+    title: 'Taste likes are optional motifs',
+    rule: 'A saved like is an optional motif, not a requirement to stamp on every page. Use at most one like that fits this client, and pick a different motif for the next client. Dislikes still apply.',
+    why: 'Treating every like as mandatory is how a taste profile turns into a second template. A motif earns its place on one page. It does not have to appear on the next three.',
+    practice: 'Read tasteRules. Obey the dislikes. Choose at most one like that serves this subject, and ignore the rest for this page. create_design_system marks likes as optional motifs in the guardrails.',
     audit: null,
   },
   {
@@ -190,7 +226,7 @@ export function principlesMarkdown(topic: PrincipleQuery = 'all'): string {
   const lines: string[] = [
     '# Web design principles',
     '',
-    'Practical rules for a simple, specific page. These are the checks behind `get_design_principles` and, where a browser can measure them, `audit_page`. The five presets are shortcuts into `create_design_system`. Change layout, typography, or color temperature so the next site is not a copy of the last one.',
+    'Practical rules for a simple, specific page. The default posture is open-canvas editorial: whitespace, type, and hairline rules, with a strict box budget. Saved taste likes are optional motifs to rotate, not a checklist stamped on every site. These are the checks behind `get_design_principles` and, where a browser can measure them, `audit_page`. The five presets are shortcuts into `create_design_system`. Change layout, typography, or color temperature, and change the hero, so the next site is not a copy of the last one.',
     '',
   ];
   for (const name of topics) {

@@ -132,6 +132,7 @@ function toBrief(raw: InspirationRaw, source: { previewId?: string; url?: string
       'Sentences, headlines, and proper names from the reference.',
       'Photographs, icons, and illustrations.',
       'The exact grid, card count, and section order.',
+      'A card grid, an eyebrow on every section, or a numbered 01 / 02 / 03 kicker system.',
       'More than two font families, even if the reference uses more.',
     ],
   };
